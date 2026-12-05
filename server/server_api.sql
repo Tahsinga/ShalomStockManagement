@@ -1,0 +1,330 @@
+-- server_api.sql — makes the restored crunchnum database work for the POS app through the API.
+-- Run after every reload of crunchnum_backup.sql (run_backup.py does this automatically):
+--   sudo -u postgres psql -d crunchnum -v ON_ERROR_STOP=1 -f server_api.sql
+-- Safe to run more than once.
+
+SET ROLE crunchnum;
+BEGIN;
+
+-- 0. Tables the app reads that were empty on Supabase, so the backup did not bring them
+--    (columns as the POS app stores them, see lib/offlineDb.ts)
+CREATE TABLE IF NOT EXISTS discount_plans (
+  id             uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  name           text,
+  discount_type  text,           -- e.g. percentage / fixed
+  discount_value numeric,
+  applicable_to  text,           -- all / product / category
+  target_id      text,
+  target_name    text,
+  status         text DEFAULT 'active',
+  start_date     timestamptz,
+  end_date       timestamptz,
+  shop_id        uuid,           -- empty = all shops
+  created_at     timestamptz DEFAULT now(),
+  updated_at     timestamptz DEFAULT now()
+);
+
+-- 1. Defaults the app relies on when it inserts rows (Supabase had these)
+DO $$
+DECLARE r record;
+BEGIN
+  FOR r IN SELECT table_name, column_name, data_type FROM information_schema.columns
+           WHERE table_schema = 'public' AND column_name IN ('id', 'created_at', 'updated_at')
+  LOOP
+    IF r.column_name = 'id' AND r.data_type = 'uuid' THEN
+      EXECUTE format('ALTER TABLE public.%I ALTER COLUMN id SET DEFAULT gen_random_uuid()', r.table_name);
+    ELSIF r.column_name = 'id' AND r.data_type IN ('bigint', 'integer') THEN
+      -- numbered ids (e.g. transaction_receipts): a counter that carries on from the highest id
+      EXECUTE format('CREATE SEQUENCE IF NOT EXISTS public.%I OWNED BY public.%I.id', r.table_name || '_id_seq', r.table_name);
+      EXECUTE format('SELECT setval(%L, GREATEST((SELECT COALESCE(max(id), 0) FROM public.%I), 1))',
+                     'public.' || r.table_name || '_id_seq', r.table_name);
+      EXECUTE format('ALTER TABLE public.%I ALTER COLUMN id SET DEFAULT nextval(%L)',
+                     r.table_name, 'public.' || r.table_name || '_id_seq');
+    ELSIF r.column_name IN ('created_at', 'updated_at') AND r.data_type LIKE 'timestamp%' THEN
+      EXECUTE format('ALTER TABLE public.%I ALTER COLUMN %I SET DEFAULT now()', r.table_name, r.column_name);
+    END IF;
+  END LOOP;
+END $$;
+
+-- Columns that were empty in the backup came across as text; give the ones the app writes their real types
+ALTER TABLE access_logs   ALTER COLUMN logout_time TYPE timestamptz USING NULLIF(logout_time::text, '')::timestamptz;
+ALTER TABLE access_logs   ALTER COLUMN login_time  SET DEFAULT now();
+ALTER TABLE activity_logs ALTER COLUMN metadata    TYPE jsonb USING NULLIF(metadata::text, '')::jsonb;
+
+-- 2. Payment type list used by handle_pos_sale
+DO $$ BEGIN
+  CREATE TYPE payment_type_enum AS ENUM ('Cash', 'EcoCash', 'Swipe', 'Other');
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+ALTER TABLE transaction_receipts ALTER COLUMN payment_type TYPE payment_type_enum USING payment_type::text::payment_type_enum;
+
+-- 3. One receipt per order: a retried sync fails instead of recording the sale twice
+CREATE UNIQUE INDEX IF NOT EXISTS transaction_receipts_receipt_id_key ON transaction_receipts (receipt_id);
+
+-- 4. Links the app reads through (products with their per-shop stock and price)
+DO $$ BEGIN
+  ALTER TABLE product_shop_stock ADD CONSTRAINT product_shop_stock_product_id_fkey
+    FOREIGN KEY (product_id) REFERENCES products (id);
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+CREATE INDEX IF NOT EXISTS product_shop_stock_product_shop ON product_shop_stock (product_id, shop_id);
+CREATE INDEX IF NOT EXISTS product_shop_stock_shop ON product_shop_stock (shop_id);
+CREATE INDEX IF NOT EXISTS sale_items_sale_id ON sale_items (sale_id);
+CREATE INDEX IF NOT EXISTS transaction_receipts_shop_created ON transaction_receipts (shop_id, created_at);
+
+-- 5. Stock
+-- products.in_stock is always the sum of the product's shop stock (true for all 1,093 products
+-- in the Supabase copies), so keep it that way whenever shop stock changes.
+CREATE OR REPLACE FUNCTION public.sync_product_total_stock()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+AS $function$
+DECLARE
+  v_ids uuid[];
+BEGIN
+  IF TG_OP = 'DELETE' THEN v_ids := ARRAY[OLD.product_id];
+  ELSIF TG_OP = 'UPDATE' THEN v_ids := ARRAY[NEW.product_id, OLD.product_id];
+  ELSE v_ids := ARRAY[NEW.product_id];
+  END IF;
+  UPDATE products p
+     SET in_stock = COALESCE((SELECT sum(s.in_stock) FROM product_shop_stock s WHERE s.product_id = p.id), 0)
+   WHERE p.id = ANY (v_ids);
+  RETURN NULL;
+END;
+$function$;
+DROP TRIGGER IF EXISTS product_shop_stock_total ON product_shop_stock;
+CREATE TRIGGER product_shop_stock_total
+  AFTER INSERT OR UPDATE OF in_stock, product_id OR DELETE ON product_shop_stock
+  FOR EACH ROW EXECUTE FUNCTION public.sync_product_total_stock();
+
+-- Stock deduction after a sale: takes the sold quantity off that shop's stock
+-- (matches the live behaviour: no history row, updated_at unchanged).
+CREATE OR REPLACE FUNCTION public.deduct_stock(p_shop_id text, p_items jsonb)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+AS $function$
+DECLARE
+  v_item JSONB;
+BEGIN
+  FOR v_item IN SELECT * FROM jsonb_array_elements(p_items)
+  LOOP
+    UPDATE product_shop_stock
+       SET in_stock = in_stock - (v_item->>'quantity')::INTEGER
+     WHERE shop_id = p_shop_id::uuid
+       AND product_id = (v_item->>'product_id')::uuid;
+  END LOOP;
+END;
+$function$;
+
+-- 6. The sale function, verbatim from the live Supabase database
+--    (source: pos-app-android/scripts/update_handle_pos_sale.sql)
+CREATE OR REPLACE FUNCTION public.handle_pos_sale(p_shop_id text, p_items jsonb, p_order_id text, p_total_amount numeric, p_payment_method text, p_employee_id text, p_customer_name text, p_created_at timestamp with time zone)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+AS $function$
+DECLARE
+  v_sale_id        UUID;
+  v_payment_type   payment_type_enum;
+  v_item           JSONB;
+BEGIN
+  -- 1. Map payment types
+  v_payment_type := CASE p_payment_method
+    WHEN 'USD Cash'    THEN 'Cash'
+    WHEN 'Cash'        THEN 'Cash'
+    WHEN 'EcoCash'     THEN 'EcoCash'
+    WHEN 'Ecocash USD' THEN 'EcoCash'
+    WHEN 'Swipe'       THEN 'Swipe'
+    ELSE 'Other'
+  END::payment_type_enum;
+
+  -- 2. Insert into sales (Strict Employee ID)
+  INSERT INTO sales (total_amount, payment_method, offline_created_at, synced_at, employee_id)
+  VALUES (
+    p_total_amount,
+    p_payment_method,
+    COALESCE(p_created_at, NOW()),
+    NOW(),
+    CASE WHEN p_employee_id IS NOT NULL AND p_employee_id <> '' THEN p_employee_id::uuid ELSE NULL END
+  )
+  RETURNING id INTO v_sale_id;
+
+  -- 3. Insert into transaction_receipts (Strict Shop ID - will fail if mpy2)
+  INSERT INTO transaction_receipts (receipt_id, shop_id, amount, payment_type, created_at, date_time, sale_id)
+  VALUES (
+    p_order_id,
+    p_shop_id::uuid, -- This cast triggers the 'Strict' failure we want
+    p_total_amount,
+    v_payment_type,
+    NOW(),
+    COALESCE(p_created_at, NOW()),
+    v_sale_id
+  );
+
+  -- 4. Insert individual line items (Strict Product ID - will fail if PROD-001)
+  FOR v_item IN SELECT * FROM jsonb_array_elements(p_items)
+  LOOP
+    INSERT INTO sale_items (id, sale_id, product_id, quantity, unit_price)
+    VALUES (
+      gen_random_uuid(),
+      v_sale_id,
+      (v_item->>'product_id')::UUID, -- This cast triggers the notification on the tablet
+      (v_item->>'quantity')::INTEGER,
+      (v_item->>'price')::NUMERIC
+    );
+  END LOOP;
+
+  -- 5. Deduct stock
+  PERFORM deduct_stock(p_shop_id, p_items);
+
+END;
+$function$;
+
+-- 7. Admin website: functions, view and links it reads through
+CREATE OR REPLACE FUNCTION public.recalculate_product_stock(p_product_id uuid)
+ RETURNS void
+ LANGUAGE sql
+ SECURITY DEFINER
+AS $function$
+  UPDATE products p
+     SET in_stock = COALESCE((SELECT sum(s.in_stock) FROM product_shop_stock s WHERE s.product_id = p.id), 0)
+   WHERE p.id = p_product_id;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.increment_supplier_stats(s_id uuid, order_val numeric)
+ RETURNS void
+ LANGUAGE sql
+ SECURITY DEFINER
+AS $function$
+  UPDATE suppliers
+     SET total_orders = COALESCE(total_orders, 0) + 1,
+         total_value  = COALESCE(total_value, 0) + COALESCE(order_val, 0)
+   WHERE id = s_id;
+$function$;
+
+-- Same columns as the live Supabase view (one row per sale item)
+CREATE OR REPLACE VIEW public.sale_items_with_costs AS
+SELECT si.id, si.product_id, si.quantity, si.unit_price, si.sale_id,
+       tr.date_time AS sale_date, tr.shop_id,
+       p.name AS product_name, p.category AS product_category, p.cost
+  FROM sale_items si
+  JOIN transaction_receipts tr ON tr.sale_id = si.sale_id
+  LEFT JOIN products p ON p.id = si.product_id;
+
+CREATE INDEX IF NOT EXISTS transaction_receipts_sale_id ON transaction_receipts (sale_id);
+CREATE INDEX IF NOT EXISTS transaction_receipts_date_time ON transaction_receipts (date_time);
+CREATE INDEX IF NOT EXISTS grn_items_grn_id ON grn_items (grn_id);
+
+DO $$ BEGIN
+  ALTER TABLE grn_items ADD CONSTRAINT grn_items_grn_id_fkey
+    FOREIGN KEY (grn_id) REFERENCES goods_received_notes (id) ON DELETE CASCADE NOT VALID;
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+DO $$ BEGIN
+  ALTER TABLE grn_items ADD CONSTRAINT grn_items_product_id_fkey
+    FOREIGN KEY (product_id) REFERENCES products (id) NOT VALID;
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+
+-- Live updates: every change to these tables sends the table's name on the 'shalom_changes'
+-- channel; the shalom-events service passes it on to open browsers, which then reload that data.
+-- One message per statement (not per row), and repeats within one transaction are merged.
+CREATE OR REPLACE FUNCTION public.notify_change()
+ RETURNS trigger
+ LANGUAGE plpgsql
+AS $function$
+BEGIN
+  PERFORM pg_notify('shalom_changes', TG_TABLE_NAME);
+  RETURN NULL;
+END;
+$function$;
+
+DO $$
+DECLARE t text;
+BEGIN
+  FOREACH t IN ARRAY ARRAY['transaction_receipts', 'sales', 'sale_items', 'product_shop_stock', 'products',
+                           'goods_received_notes', 'grn_items', 'activity_logs', 'cashier_messages',
+                           'inventory_history', 'stock_transfers', 'stock_transfer_items', 'stock_adjustments',
+                           'categories', 'suppliers', 'employees', 'shops', 'payment_methods', 'discount_plans']
+  LOOP
+    IF to_regclass('public.' || t) IS NOT NULL THEN
+      EXECUTE format('DROP TRIGGER IF EXISTS zz_notify_change ON public.%I', t);
+      EXECUTE format('CREATE TRIGGER zz_notify_change AFTER INSERT OR UPDATE OR DELETE ON public.%I
+                      FOR EACH STATEMENT EXECUTE FUNCTION public.notify_change()', t);
+    END IF;
+  END LOOP;
+END $$;
+
+-- 8. Who may do what
+RESET ROLE;
+
+-- Admin sign-in: the website calls login(email, password) and gets a 12-hour token for the
+-- admin_user role. Accounts live in private.admin_users (not reachable through the API).
+CREATE SCHEMA IF NOT EXISTS extensions;
+CREATE EXTENSION IF NOT EXISTS pgcrypto SCHEMA extensions;
+CREATE SCHEMA IF NOT EXISTS private;
+REVOKE ALL ON SCHEMA private FROM PUBLIC;
+CREATE TABLE IF NOT EXISTS private.settings (key text PRIMARY KEY, value text NOT NULL);
+CREATE TABLE IF NOT EXISTS private.admin_users (
+  email         text PRIMARY KEY,
+  password_hash text NOT NULL,
+  created_at    timestamptz NOT NULL DEFAULT now()
+);
+DO $$ BEGIN
+  CREATE ROLE admin_user NOLOGIN;
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+GRANT admin_user TO authenticator;
+
+CREATE OR REPLACE FUNCTION private.b64url(data bytea)
+ RETURNS text LANGUAGE sql IMMUTABLE
+AS $$ SELECT translate(encode(data, 'base64'), E'+/=\n', '-_') $$;
+
+CREATE OR REPLACE FUNCTION public.login(email text, password text)
+ RETURNS json
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path = pg_catalog, private, extensions
+AS $function$
+DECLARE
+  v_email  text;
+  v_exp    bigint;
+  v_head   text;
+  v_body   text;
+  v_secret text;
+BEGIN
+  SELECT a.email INTO v_email FROM private.admin_users a
+   WHERE lower(a.email) = lower(login.email)
+     AND a.password_hash = extensions.crypt(login.password, a.password_hash);
+  IF v_email IS NULL THEN
+    PERFORM pg_sleep(1);  -- slows down password guessing
+    RAISE EXCEPTION 'Invalid login credentials' USING ERRCODE = '28P01';
+  END IF;
+  SELECT value INTO v_secret FROM private.settings WHERE key = 'jwt_secret';
+  v_exp  := extract(epoch FROM now() + interval '12 hours')::bigint;
+  v_head := private.b64url(convert_to('{"alg":"HS256","typ":"JWT"}', 'utf8'));
+  v_body := private.b64url(convert_to(json_build_object('role', 'admin_user', 'email', v_email, 'exp', v_exp)::text, 'utf8'));
+  RETURN json_build_object(
+    'access_token', v_head || '.' || v_body || '.' ||
+                    private.b64url(extensions.hmac(v_head || '.' || v_body, v_secret, 'sha256')),
+    'expires_at', v_exp,
+    'user', json_build_object('email', v_email));
+END;
+$function$;
+
+-- POS app (anon): read everything; write only the tables it writes today
+RESET ROLE;
+GRANT USAGE ON SCHEMA public TO anon;
+GRANT SELECT ON ALL TABLES IN SCHEMA public TO anon;
+GRANT INSERT ON access_logs, activity_logs, cashier_messages, transaction_receipts TO anon;
+GRANT UPDATE (logout_time, shop_id) ON access_logs TO anon;
+REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA public FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.handle_pos_sale(text, jsonb, text, numeric, text, text, text, timestamptz) TO anon;
+GRANT EXECUTE ON FUNCTION public.login(text, text) TO anon;
+
+-- Admin website (admin_user): full access to the data, plus its functions
+GRANT USAGE ON SCHEMA public TO admin_user;
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO admin_user;
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO admin_user;
+GRANT EXECUTE ON FUNCTION public.recalculate_product_stock(uuid), public.increment_supplier_stats(uuid, numeric),
+  public.handle_pos_sale(text, jsonb, text, numeric, text, text, text, timestamptz) TO admin_user;
+
+COMMIT;
+NOTIFY pgrst, 'reload schema';
