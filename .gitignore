@@ -47,3 +47,6 @@ android/app/debug.keystore
 
 # built APKs
 dist-apk/
+
+# Kotlin compiler logs
+android/.kotlin/
