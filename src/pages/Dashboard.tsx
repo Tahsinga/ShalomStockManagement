@@ -14,7 +14,7 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import { LineChart, Line, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
-import { supabase } from '@/lib/supabase';
+import { supabase, subscribeOrPoll } from '@/lib/supabase';
 import { loadShops } from '@/lib/data';
 import { cn } from '@/lib/utils';
 import { periodRange, PERIOD_OPTIONS, r2, formatCurrency, type Period } from '@/lib/periods';
@@ -195,17 +195,20 @@ export default function Dashboard() {
   }, [load]);
 
   // Refresh when a till syncs a new sale.
-  useEffect(() => {
-    const ch = supabase
-      .channel('dashboard_realtime_stable')
-      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'sales' }, () => loadRef.current())
-      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'sale_items' }, () => loadRef.current())
-      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'transaction_receipts' }, () => loadRef.current())
-      .subscribe();
-    return () => {
-      supabase.removeChannel(ch);
-    };
-  }, []);
+  useEffect(
+    () =>
+      subscribeOrPoll(
+        () =>
+          supabase
+            .channel('dashboard_realtime_stable')
+            .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'sales' }, () => loadRef.current())
+            .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'sale_items' }, () => loadRef.current())
+            .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'transaction_receipts' }, () => loadRef.current())
+            .subscribe(),
+        () => loadRef.current(),
+      ),
+    [],
+  );
 
   const margin = stats.grossSales > 0 ? Math.round((stats.grossProfit / stats.grossSales) * 100) : 0;
   const tooltipStyle = { backgroundColor: 'hsl(var(--background))', borderColor: 'hsl(var(--border))', borderRadius: '8px' };
@@ -438,13 +441,14 @@ function SyncHealth({ shops }: { shops: any[] }) {
 
   useEffect(() => {
     load();
-    const ch = supabase
-      .channel('sync_health_updates')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'activity_logs' }, () => load())
-      .subscribe();
-    return () => {
-      supabase.removeChannel(ch);
-    };
+    return subscribeOrPoll(
+      () =>
+        supabase
+          .channel('sync_health_updates')
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'activity_logs' }, () => load())
+          .subscribe(),
+      load,
+    );
   }, [load]);
 
   const affected = rows.filter((r) => r.pendingCount > 0);
@@ -530,13 +534,14 @@ function RecentActivity() {
 
   useEffect(() => {
     load();
-    const ch = supabase
-      .channel('activity_logs_feed')
-      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'activity_logs' }, () => load())
-      .subscribe();
-    return () => {
-      supabase.removeChannel(ch);
-    };
+    return subscribeOrPoll(
+      () =>
+        supabase
+          .channel('activity_logs_feed')
+          .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'activity_logs' }, () => load())
+          .subscribe(),
+      load,
+    );
   }, []);
 
   const icon = (t: string) => {

@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
-import type { Session } from '@supabase/supabase-js';
-import { supabase } from './supabase';
+import { supabase, selfHosted, readSession, writeSession, type AdminSession } from './supabase';
+
+type Session = { user: { email?: string } };
 
 type AuthState = {
   session: Session | null;
@@ -16,6 +17,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    if (selfHosted) {
+      setSession(readSession());
+      setLoading(false);
+      // Sign out when the session runs out.
+      const t = setInterval(() => {
+        if (!readSession()) setSession(null);
+      }, 60_000);
+      return () => clearInterval(t);
+    }
     supabase.auth.getSession().then(({ data }) => {
       setSession(data.session);
       setLoading(false);
@@ -25,11 +35,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const signIn = async (email: string, password: string) => {
+    if (selfHosted) {
+      writeSession(null);
+      const { data, error } = await supabase.rpc('login', { email: email.trim(), password });
+      if (error) return error.message.includes('Invalid') ? 'Invalid login credentials' : error.message;
+      const s = data as AdminSession;
+      writeSession(s);
+      setSession(s);
+      return null;
+    }
     const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
     return error ? error.message : null;
   };
 
   const signOut = async () => {
+    if (selfHosted) {
+      writeSession(null);
+      setSession(null);
+      return;
+    }
     await supabase.auth.signOut();
   };
 

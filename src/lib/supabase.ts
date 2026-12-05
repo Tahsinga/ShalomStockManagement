@@ -1,4 +1,4 @@
-import { createClient } from '@supabase/supabase-js';
+import { createClient, type RealtimeChannel } from '@supabase/supabase-js';
 
 const url = import.meta.env.VITE_SUPABASE_URL as string;
 const key = import.meta.env.VITE_SUPABASE_ANON_KEY as string;
@@ -7,7 +7,46 @@ if (!url || !key) {
   throw new Error('VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY must be set in .env');
 }
 
-export const supabase = createClient(url, key);
+/**
+ * Our own server (PostgREST in front of PostgreSQL) has no login service and no
+ * live updates. Set VITE_SELF_HOSTED=1 there: sign-in then goes through the
+ * database's login function and pages refresh on a timer.
+ */
+export const selfHosted = import.meta.env.VITE_SELF_HOSTED === '1';
+
+const TOKEN_KEY = 'crunchnum.session';
+
+export type AdminSession = { access_token: string; expires_at: number; user: { email: string } };
+
+export function readSession(): AdminSession | null {
+  try {
+    const s = JSON.parse(localStorage.getItem(TOKEN_KEY) || 'null') as AdminSession | null;
+    return s && s.expires_at * 1000 > Date.now() ? s : null;
+  } catch {
+    return null;
+  }
+}
+
+export function writeSession(s: AdminSession | null) {
+  if (s) localStorage.setItem(TOKEN_KEY, JSON.stringify(s));
+  else localStorage.removeItem(TOKEN_KEY);
+}
+
+export const supabase = selfHosted
+  ? createClient(url, key, { accessToken: async () => readSession()?.access_token ?? key })
+  : createClient(url, key);
+
+/** Live updates where available, otherwise refresh every `everyMs`. Returns the cleanup function. */
+export function subscribeOrPoll(build: () => RealtimeChannel, refresh: () => void, everyMs = 60_000) {
+  if (selfHosted) {
+    const t = setInterval(refresh, everyMs);
+    return () => clearInterval(t);
+  }
+  const ch = build();
+  return () => {
+    supabase.removeChannel(ch);
+  };
+}
 
 /** Reads every row of a query in pages of 1000 (Supabase caps one read at 1000 rows). */
 export async function fetchAll<T = any>(
