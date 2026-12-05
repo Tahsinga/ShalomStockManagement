@@ -35,7 +35,7 @@ import {
   Feather,
   MaterialIcons,
 } from '@expo/vector-icons';
-import { supabase } from '@/lib/supabase';
+import { supabase, realtimeEnabled } from '@/lib/supabase';
 import { useAuth } from '@/context/AuthContext';
 import { MessageNotificationsBell } from '@/components/messages/NotificationsBell';
 import { useCart, CartItem } from '@/context/CartContext';
@@ -53,6 +53,7 @@ const PRODUCT_PAGE_SIZE = 1000;
 // a fetch would otherwise hang for a very long time.
 const NETWORK_TIMEOUT_MS = 10000;
 const CONNECT_TIMEOUT_MS = 6000;
+const REFRESH_INTERVAL_MS = 5 * 60 * 1000;
 
 function withTimeout<T>(promise: PromiseLike<T>, ms: number): Promise<T> {
   return new Promise<T>((resolve, reject) => {
@@ -824,6 +825,18 @@ export default function POSScreen() {
       };
     })();
 
+    // Fallback for servers without live updates (and for missed events):
+    // re-check products, prices and the receipt design every few minutes.
+    const poll = setInterval(() => {
+      for (const key of ['supabase-products', 'discount-plans', 'pricing-plans', 'receipt-design']) {
+        debouncedInvalidate([key, shopId]);
+      }
+    }, REFRESH_INTERVAL_MS);
+
+    if (!realtimeEnabled) {
+      return () => clearInterval(poll);
+    }
+
     const prodChannel = supabase
       .channel('inventory_sync')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'products' }, async () => {
@@ -861,6 +874,7 @@ export default function POSScreen() {
       .subscribe();
 
     return () => {
+      clearInterval(poll);
       if (supabase) supabase.removeChannel(prodChannel);
     };
   }, [queryClient, shopId]);

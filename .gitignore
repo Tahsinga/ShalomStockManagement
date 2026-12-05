@@ -44,3 +44,6 @@ yarn-error.*
 scratch/
 # signing key, keep private
 android/app/debug.keystore
+
+# built APKs
+dist-apk/

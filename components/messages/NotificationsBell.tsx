@@ -10,7 +10,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import Colors from '@/constants/colors';
-import { supabase } from '@/lib/supabase';
+import { supabase, realtimeEnabled } from '@/lib/supabase';
 import {
   getMessageNotifications,
   markAllMessageNotificationsRead,
@@ -99,6 +99,15 @@ export function useCashierMessageNotifications(shopId: string | null) {
     const appStateSub = AppState.addEventListener('change', (state) => {
       if (state === 'active') reconcile();
     });
+
+    // No live updates on our own server: check for replies every minute.
+    if (!realtimeEnabled) {
+      const poll = setInterval(reconcile, 60 * 1000);
+      return () => {
+        appStateSub.remove();
+        clearInterval(poll);
+      };
+    }
 
     let channel: ReturnType<typeof client.channel> | null = null;
     try {

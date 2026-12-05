@@ -121,6 +121,14 @@ android {
             def enablePngCrunchInRelease = findProperty('android.enablePngCrunchInReleaseBuilds') ?: 'true'
             crunchPngs enablePngCrunchInRelease.toBoolean()
         }
+        // Same as release, but a separate app ("Shalom POS", com.alphaor05.crunchnum.shalom)
+        // that talks to our own server. It installs next to the CrunchNum app.
+        // Build: see scripts/build-shalom-apk.ps1
+        shalom {
+            initWith release
+            applicationIdSuffix ".shalom"
+            matchingFallbacks = ['release']
+        }
     }
     packagingOptions {
         jniLibs {

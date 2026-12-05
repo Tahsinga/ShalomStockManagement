@@ -1,0 +1,55 @@
+diff --git a/node_modules/@react-native/gradle-plugin/.gradle/9.0.0/checksums/checksums.lock b/node_modules/@react-native/gradle-plugin/.gradle/9.0.0/checksums/checksums.lock
+new file mode 100644
+index 0000000..c183203
+Binary files /dev/null and b/node_modules/@react-native/gradle-plugin/.gradle/9.0.0/checksums/checksums.lock differ
+diff --git a/node_modules/@react-native/gradle-plugin/.gradle/9.0.0/checksums/md5-checksums.bin b/node_modules/@react-native/gradle-plugin/.gradle/9.0.0/checksums/md5-checksums.bin
+new file mode 100644
+index 0000000..e5fdfe6
+Binary files /dev/null and b/node_modules/@react-native/gradle-plugin/.gradle/9.0.0/checksums/md5-checksums.bin differ
+diff --git a/node_modules/@react-native/gradle-plugin/.gradle/9.0.0/checksums/sha1-checksums.bin b/node_modules/@react-native/gradle-plugin/.gradle/9.0.0/checksums/sha1-checksums.bin
+new file mode 100644
+index 0000000..35fb5fd
+Binary files /dev/null and b/node_modules/@react-native/gradle-plugin/.gradle/9.0.0/checksums/sha1-checksums.bin differ
+diff --git a/node_modules/@react-native/gradle-plugin/.gradle/9.0.0/fileChanges/last-build.bin b/node_modules/@react-native/gradle-plugin/.gradle/9.0.0/fileChanges/last-build.bin
+new file mode 100644
+index 0000000..f76dd23
+Binary files /dev/null and b/node_modules/@react-native/gradle-plugin/.gradle/9.0.0/fileChanges/last-build.bin differ
+diff --git a/node_modules/@react-native/gradle-plugin/.gradle/9.0.0/fileHashes/fileHashes.bin b/node_modules/@react-native/gradle-plugin/.gradle/9.0.0/fileHashes/fileHashes.bin
+new file mode 100644
+index 0000000..50acf57
+Binary files /dev/null and b/node_modules/@react-native/gradle-plugin/.gradle/9.0.0/fileHashes/fileHashes.bin differ
+diff --git a/node_modules/@react-native/gradle-plugin/.gradle/9.0.0/fileHashes/fileHashes.lock b/node_modules/@react-native/gradle-plugin/.gradle/9.0.0/fileHashes/fileHashes.lock
+new file mode 100644
+index 0000000..cc16e4b
+Binary files /dev/null and b/node_modules/@react-native/gradle-plugin/.gradle/9.0.0/fileHashes/fileHashes.lock differ
+diff --git a/node_modules/@react-native/gradle-plugin/.gradle/9.0.0/gc.properties b/node_modules/@react-native/gradle-plugin/.gradle/9.0.0/gc.properties
+new file mode 100644
+index 0000000..e69de29
+diff --git a/node_modules/@react-native/gradle-plugin/.gradle/buildOutputCleanup/buildOutputCleanup.lock b/node_modules/@react-native/gradle-plugin/.gradle/buildOutputCleanup/buildOutputCleanup.lock
+new file mode 100644
+index 0000000..72b60d2
+Binary files /dev/null and b/node_modules/@react-native/gradle-plugin/.gradle/buildOutputCleanup/buildOutputCleanup.lock differ
+diff --git a/node_modules/@react-native/gradle-plugin/.gradle/buildOutputCleanup/cache.properties b/node_modules/@react-native/gradle-plugin/.gradle/buildOutputCleanup/cache.properties
+new file mode 100644
+index 0000000..f8c23c2
+--- /dev/null
++++ b/node_modules/@react-native/gradle-plugin/.gradle/buildOutputCleanup/cache.properties
+@@ -0,0 +1,2 @@
++#Sat Dec 05 12:21:52 CAT 2026
++gradle.version=9.0.0
+diff --git a/node_modules/@react-native/gradle-plugin/.gradle/vcs-1/gc.properties b/node_modules/@react-native/gradle-plugin/.gradle/vcs-1/gc.properties
+new file mode 100644
+index 0000000..e69de29
+diff --git a/node_modules/@react-native/gradle-plugin/settings.gradle.kts b/node_modules/@react-native/gradle-plugin/settings.gradle.kts
+index b3c46a3..14f1e9c 100644
+--- a/node_modules/@react-native/gradle-plugin/settings.gradle.kts
++++ b/node_modules/@react-native/gradle-plugin/settings.gradle.kts
+@@ -13,7 +13,7 @@ pluginManagement {
+   }
+ }
+ 
+-plugins { id("org.gradle.toolchains.foojay-resolver-convention").version("0.5.0") }
++plugins { id("org.gradle.toolchains.foojay-resolver-convention").version("1.0.0") }
+ 
+ include(
+     ":react-native-gradle-plugin",

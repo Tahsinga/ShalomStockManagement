@@ -13,7 +13,7 @@ export default {
     accent: ACCENT,
     accentLight: "#3B82F6",
     accentDim: "rgba(37, 99, 235, 0.15)",
-    successi: SUCCESS,
+    success: SUCCESS,
     successDim: "rgba(22, 163, 74, 0.15)",
     danger: DANGER,
     dangerDim: "rgba(220, 38, 38, 0.15)",
