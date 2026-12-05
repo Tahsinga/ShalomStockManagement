@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { format, isValid, parse } from 'date-fns';
 import { Upload, Download, Calendar as CalendarIcon, ChevronLeft, ChevronRight, ChevronsUpDown, Check, Plus, Trash2, Loader2, SquarePen } from 'lucide-react';
 import { supabase, fetchAll } from '@/lib/supabase';
+import { useLiveRefresh } from '@/lib/live';
 import { moveShopStock } from '@/lib/stock';
 import { downloadCsv } from '@/lib/format';
 import { toast } from '@/lib/toast';
@@ -298,14 +299,14 @@ export default function GoodsReceived() {
   const busyRef = useRef(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
-  const fetchRecords = useCallback(async () => {
-    setLoading(true);
+  const fetchRecords = useCallback(async (quiet = false) => {
+    if (!quiet) setLoading(true);
     try {
       setRecords(await loadGrns());
     } catch (e: any) {
-      toast.error(e?.message || 'Failed to load GRNs');
+      if (!quiet) toast.error(e?.message || 'Failed to load GRNs');
     } finally {
-      setLoading(false);
+      if (!quiet) setLoading(false);
     }
   }, []);
 
@@ -326,6 +327,10 @@ export default function GoodsReceived() {
     fetchRecords();
     fetchRefs().catch(console.error);
   }, [fetchRecords, fetchRefs]);
+
+  // Live: GRNs saved from another computer appear without reloading the page.
+  useLiveRefresh(['goods_received_notes', 'grn_items'], () => fetchRecords(true));
+  useLiveRefresh(['products', 'suppliers', 'shops', 'payment_methods'], () => fetchRefs().catch(console.error));
 
   const filtered = useMemo(
     () =>

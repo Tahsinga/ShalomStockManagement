@@ -43,10 +43,15 @@ const EMPTY = {
 };
 
 export function ProductList() {
-  const products = useData(loadProducts, []);
-  const cats = useData(loadCategories, []);
-  const shops = useData(loadShops, []);
-  const stock = useData(() => fetchAll((a, b) => supabase.from('product_shop_stock').select('product_id, shop_id, in_stock').range(a, b)), []);
+  // Live: stock and prices update by themselves as tills sell and GRNs are posted.
+  const products = useData(loadProducts, [], ['products']);
+  const cats = useData(loadCategories, [], ['categories']);
+  const shops = useData(loadShops, [], ['shops']);
+  const stock = useData(
+    () => fetchAll((a, b) => supabase.from('product_shop_stock').select('product_id, shop_id, in_stock').range(a, b)),
+    [],
+    ['product_shop_stock'],
+  );
   const [q, setQ] = useState('');
   const [category, setCategory] = useState('');
   const [shop, setShop] = useState('');
@@ -382,7 +387,7 @@ function EditProduct({ product, categories, onClose, onSaved }: { product: any; 
 }
 
 export function Categories() {
-  const { data, loading, error, reload } = useData(loadCategories, []);
+  const { data, loading, error, reload } = useData(loadCategories, [], ['categories']);
   const [q, setQ] = useState('');
   const [selected, setSelected] = useState<string[]>([]);
   const [edit, setEdit] = useState<any | null>(null);

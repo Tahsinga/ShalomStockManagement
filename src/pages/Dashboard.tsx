@@ -14,7 +14,8 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import { LineChart, Line, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
-import { supabase, subscribeOrPoll } from '@/lib/supabase';
+import { supabase } from '@/lib/supabase';
+import { useLiveRefresh } from '@/lib/live';
 import { loadShops } from '@/lib/data';
 import { cn } from '@/lib/utils';
 import { periodRange, PERIOD_OPTIONS, r2, formatCurrency, type Period } from '@/lib/periods';
@@ -86,8 +87,9 @@ export default function Dashboard() {
     loadShops().then(setShops).catch(console.error);
   }, []);
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  // quiet = background refresh from a live update: keep the current numbers on screen
+  const load = useCallback(async (quiet = false) => {
+    if (!quiet) setLoading(true);
     try {
       const range = periodRange(period);
       const today = periodRange('today');
@@ -186,29 +188,12 @@ export default function Dashboard() {
     }
   }, [shop, period]);
 
-  const loadRef = useRef(load);
-  useEffect(() => {
-    loadRef.current = load;
-  }, [load]);
   useEffect(() => {
     load();
   }, [load]);
 
-  // Refresh when a till syncs a new sale.
-  useEffect(
-    () =>
-      subscribeOrPoll(
-        () =>
-          supabase
-            .channel('dashboard_realtime_stable')
-            .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'sales' }, () => loadRef.current())
-            .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'sale_items' }, () => loadRef.current())
-            .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'transaction_receipts' }, () => loadRef.current())
-            .subscribe(),
-        () => loadRef.current(),
-      ),
-    [],
-  );
+  // Refresh as soon as a till syncs a sale or products/costs change.
+  useLiveRefresh(['transaction_receipts', 'sale_items', 'sales', 'products'], () => load(true));
 
   const margin = stats.grossSales > 0 ? Math.round((stats.grossProfit / stats.grossSales) * 100) : 0;
   const tooltipStyle = { backgroundColor: 'hsl(var(--background))', borderColor: 'hsl(var(--border))', borderRadius: '8px' };
@@ -411,8 +396,8 @@ function SyncHealth({ shops }: { shops: any[] }) {
   const [rows, setRows] = useState<{ shopId: string; shopName: string; pendingCount: number; latestError: string | null }[]>([]);
   const [loading, setLoading] = useState(true);
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  const load = useCallback(async (quiet = false) => {
+    if (!quiet) setLoading(true);
     try {
       const { data, error } = await supabase
         .from('activity_logs')
@@ -441,15 +426,8 @@ function SyncHealth({ shops }: { shops: any[] }) {
 
   useEffect(() => {
     load();
-    return subscribeOrPoll(
-      () =>
-        supabase
-          .channel('sync_health_updates')
-          .on('postgres_changes', { event: '*', schema: 'public', table: 'activity_logs' }, () => load())
-          .subscribe(),
-      load,
-    );
   }, [load]);
+  useLiveRefresh(['activity_logs'], () => load(true));
 
   const affected = rows.filter((r) => r.pendingCount > 0);
 
@@ -534,15 +512,8 @@ function RecentActivity() {
 
   useEffect(() => {
     load();
-    return subscribeOrPoll(
-      () =>
-        supabase
-          .channel('activity_logs_feed')
-          .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'activity_logs' }, () => load())
-          .subscribe(),
-      load,
-    );
   }, []);
+  useLiveRefresh(['activity_logs'], load);
 
   const icon = (t: string) => {
     switch (t.toLowerCase()) {

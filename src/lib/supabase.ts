@@ -1,4 +1,4 @@
-import { createClient, type RealtimeChannel } from '@supabase/supabase-js';
+import { createClient } from '@supabase/supabase-js';
 
 const url = import.meta.env.VITE_SUPABASE_URL as string;
 const key = import.meta.env.VITE_SUPABASE_ANON_KEY as string;
@@ -9,8 +9,8 @@ if (!url || !key) {
 
 /**
  * Our own server (PostgREST in front of PostgreSQL) has no login service and no
- * live updates. Set VITE_SELF_HOSTED=1 there: sign-in then goes through the
- * database's login function and pages refresh on a timer.
+ * Supabase realtime. Set VITE_SELF_HOSTED=1 there: sign-in then goes through the
+ * database's login function and live updates come from /events/ (see lib/live.ts).
  */
 export const selfHosted = import.meta.env.VITE_SELF_HOSTED === '1';
 
@@ -35,18 +35,6 @@ export function writeSession(s: AdminSession | null) {
 export const supabase = selfHosted
   ? createClient(url, key, { accessToken: async () => readSession()?.access_token ?? key })
   : createClient(url, key);
-
-/** Live updates where available, otherwise refresh every `everyMs`. Returns the cleanup function. */
-export function subscribeOrPoll(build: () => RealtimeChannel, refresh: () => void, everyMs = 60_000) {
-  if (selfHosted) {
-    const t = setInterval(refresh, everyMs);
-    return () => clearInterval(t);
-  }
-  const ch = build();
-  return () => {
-    supabase.removeChannel(ch);
-  };
-}
 
 /** Reads every row of a query in pages of 1000 (Supabase caps one read at 1000 rows). */
 export async function fetchAll<T = any>(
