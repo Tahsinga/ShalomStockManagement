@@ -1,0 +1,65 @@
+{
+  "expo": {
+    "name": "CrunchNum",
+    "slug": "crunch-num",
+    "version": "1.4.4",
+    "orientation": "landscape",
+    "icon": "./assets/images/CrunchNumIcon.png",
+    "scheme": "crunch-num",
+    "userInterfaceStyle": "dark",
+    "newArchEnabled": false,
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.crunch-num"
+    },
+    "splash": {
+      "image": "./assets/images/CrunchNumIcon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#0D1117"
+    },
+    "android": {
+      "package": "com.alphaor05.crunchnum",
+      "permissions": [
+        "android.permission.BLUETOOTH",
+        "android.permission.BLUETOOTH_ADMIN",
+        "android.permission.BLUETOOTH_SCAN",
+        "android.permission.BLUETOOTH_CONNECT",
+        "android.permission.ACCESS_FINE_LOCATION"
+      ],
+      "adaptiveIcon": {
+        "backgroundColor": "#0D1117",
+        "foregroundImage": "./assets/images/CrunchNumIcon.png",
+        "backgroundImage": "./assets/images/android-icon-background.png",
+        "monochromeImage": "./assets/images/android-icon-monochrome.png"
+      }
+    },
+    "web": {
+      "favicon": "./assets/images/CrunchNumIcon.png"
+    },
+    "plugins": [
+      [
+        "expo-router",
+        {
+          "origin": "https://replit.com/"
+        }
+      ],
+      "expo-font",
+      "expo-web-browser",
+      "expo-image",
+      "expo-sharing"
+    ],
+    "experiments": {
+      "typedRoutes": true,
+      "reactCompiler": true
+    },
+    "extra": {
+      "router": {
+        "origin": "https://replit.com/"
+      },
+      "eas": {
+        "projectId": "c4d8dcdb-d3b0-43e2-baf8-4322c3dced8e"
+      }
+    },
+    "owner": "alphaor05r"
+  }
+}
