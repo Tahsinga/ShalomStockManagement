@@ -16,7 +16,7 @@ export function PageHeader({ title, description, actions }: { title: string; des
         <h1 className="text-2xl font-bold tracking-tight">{title}</h1>
         {description && <p className="text-muted-foreground">{description}</p>}
       </div>
-      {actions && <div className="flex items-center gap-2 flex-shrink-0">{actions}</div>}
+      {actions && <div className="flex items-center gap-2 flex-shrink-0 max-sm:mt-2 max-sm:[&>*]:flex-1">{actions}</div>}
     </div>
   );
 }
@@ -87,12 +87,12 @@ export function StatCard({
 }) {
   return (
     <Card className={className}>
-      <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+      <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2 max-md:p-4 max-md:pb-1">
         <h3 className="tracking-tight text-sm font-medium text-muted-foreground">{title}</h3>
         {Icon && <Icon className="h-4 w-4 text-muted-foreground" />}
       </CardHeader>
-      <CardContent>
-        <div className="text-2xl font-bold">{value}</div>
+      <CardContent className="max-md:p-4 max-md:pt-0">
+        <div className="text-2xl font-bold max-md:text-xl">{value}</div>
         {note && <p className={cn('text-xs text-muted-foreground mt-1', noteClass)}>{note}</p>}
       </CardContent>
     </Card>
@@ -139,15 +139,15 @@ export function FilterSelect({
   stacked?: boolean;
 }) {
   return (
-    <div className={stacked ? 'flex flex-col gap-1' : 'flex items-center gap-2'}>
+    <div className={cn('min-w-0', stacked ? 'flex flex-col gap-1' : 'flex items-center gap-2 max-md:flex-col max-md:items-stretch max-md:gap-1')}>
       <label className="text-sm font-medium text-muted-foreground whitespace-nowrap">{label}</label>
-      <SimpleSelect value={value} onChange={onChange} options={options} className={width} />
+      <SimpleSelect value={value} onChange={onChange} options={options} className={cn(width, 'max-md:w-full')} />
     </div>
   );
 }
 
 export function FilterBar({ children, className }: { children: ReactNode; className?: string }) {
-  return <div className={cn('flex flex-wrap items-center gap-4 p-4 bg-card rounded-lg border mb-6', className)}>{children}</div>;
+  return <div className={cn('flex flex-wrap items-center gap-4 p-4 bg-card rounded-lg border mb-6 max-md:grid max-md:grid-cols-2 max-md:gap-3', className)}>{children}</div>;
 }
 
 export type Column<T> = {
@@ -180,7 +180,7 @@ export function DataTable<T>({
   bare?: boolean;
 }) {
   const table = (
-    <Table>
+    <Table className="m-cards">
       <TableHeader>
         <TableRow className="bg-muted/50">
           {columns.map((c) => (
@@ -213,10 +213,11 @@ export function DataTable<T>({
         ) : (
           rows.map((r, i) => (
             <TableRow key={rowKey(r, i)} className={onRowClick ? 'cursor-pointer' : undefined} onClick={onRowClick ? () => onRowClick(r) : undefined}>
-              {columns.map((c) => (
+              {columns.map((c, ci) => (
                 <TableCell
                   key={c.key}
-                  className={cn(c.align === 'right' && 'text-right', c.align === 'center' && 'text-center', c.className)}
+                  data-label={ci > 0 && c.key !== 'actions' && typeof c.header === 'string' ? c.header : undefined}
+                  className={cn(ci === 0 && 'm-title', c.key === 'actions' && 'm-full', c.align === 'right' && 'text-right', c.align === 'center' && 'text-center', c.className)}
                 >
                   {c.cell(r)}
                 </TableCell>
@@ -279,11 +280,11 @@ export function Pager({
           <ChevronRight className="h-4 w-4" />
         </Button>
       </div>
-      <div className="text-sm text-muted-foreground font-medium">
+      <div className="text-sm text-muted-foreground font-medium whitespace-nowrap">
         Page {page} of {pages}
       </div>
       <div className="flex items-center gap-3">
-        <span className="text-sm text-muted-foreground font-medium">Per Page</span>
+        <span className="text-sm text-muted-foreground font-medium max-md:hidden">Per Page</span>
         <SimpleSelect
           value={String(perPage)}
           onChange={(v) => setPerPage(Number(v))}

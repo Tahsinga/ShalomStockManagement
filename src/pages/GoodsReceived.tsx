@@ -7,6 +7,7 @@ import { moveShopStock } from '@/lib/stock';
 import { downloadCsv } from '@/lib/format';
 import { toast } from '@/lib/toast';
 import { cn } from '@/lib/utils';
+import { useIsMobile } from '@/lib/useIsMobile';
 import { PageHeader } from '@/components/page';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -610,7 +611,7 @@ export default function GoodsReceived() {
     <>
       <PageHeader title="Goods Received Note" />
       <input type="file" ref={fileRef} accept=".csv" className="hidden" onChange={(e) => e.target.files?.[0] && importCsv(e.target.files[0])} />
-      <Card className="p-6">
+      <Card className="p-6 max-md:p-3">
         <div className="space-y-6">
           <GrnFilters
             filters={filters}
@@ -661,11 +662,11 @@ export default function GoodsReceived() {
                   <ChevronRight className="h-4 w-4" />
                 </Button>
               </div>
-              <div className="text-sm text-muted-foreground font-medium">
+              <div className="text-sm text-muted-foreground font-medium whitespace-nowrap">
                 Page {page} of {pages || 1}
               </div>
               <div className="flex items-center gap-3">
-                <span className="text-sm text-muted-foreground font-medium">Per Page</span>
+                <span className="text-sm text-muted-foreground font-medium max-md:hidden">Per Page</span>
                 <Select
                   value={String(perPage)}
                   onValueChange={(v) => {
@@ -731,10 +732,10 @@ function GrnFilters({
   onExport: () => void;
 }) {
   const sel = (label: string, key: 'status' | 'shop' | 'supplier', placeholder: string, options: { value: string; label: string }[]) => (
-    <div className="flex flex-col gap-1">
+    <div className="flex flex-col gap-1 min-w-0">
       <Label className="text-sm text-muted-foreground">{label}</Label>
       <Select value={filters[key]} onValueChange={(v) => setFilters({ ...filters, [key]: v })}>
-        <SelectTrigger className="w-[160px]">
+        <SelectTrigger className="w-[160px] max-md:w-full">
           <SelectValue placeholder={placeholder} />
         </SelectTrigger>
         <SelectContent>
@@ -749,11 +750,12 @@ function GrnFilters({
     </div>
   );
   const dr = filters.dateRange;
+  const mobile = useIsMobile();
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-end gap-4">
-        <div className="flex flex-col gap-2">
-          <Button onClick={onCreate} className="w-full">
+      <div className="flex flex-wrap items-end gap-4 max-md:grid max-md:grid-cols-2 max-md:gap-3">
+        <div className="flex flex-col gap-2 max-md:contents">
+          <Button onClick={onCreate} className="w-full max-md:col-span-2 max-md:h-12">
             CREATE GRN
           </Button>
           <Button variant="outline" onClick={onImport} className="w-full">
@@ -773,11 +775,11 @@ function GrnFilters({
         {sel('Supplier:', 'supplier', 'Select supplier', suppliers.map((s) => ({ value: s.id, label: s.supplier_name })))}
       </div>
       <div className="flex items-end gap-4">
-        <div className="flex flex-col gap-1">
+        <div className="flex flex-col gap-1 max-md:w-full">
           <Label className="text-sm text-muted-foreground">Date range:</Label>
           <Popover>
             <PopoverTrigger asChild>
-              <Button variant="outline" className={cn('w-[280px] justify-start text-left font-normal', !dr.from && 'text-muted-foreground')}>
+              <Button variant="outline" className={cn('w-[280px] max-md:w-full justify-start text-left font-normal', !dr.from && 'text-muted-foreground')}>
                 <CalendarIcon className="mr-2 h-4 w-4" />
                 {dr.from ? (
                   dr.to ? (
@@ -799,7 +801,7 @@ function GrnFilters({
                 defaultMonth={dr.from}
                 selected={{ from: dr.from, to: dr.to }}
                 onSelect={(r) => setFilters({ ...filters, dateRange: { from: r?.from, to: r?.to } })}
-                numberOfMonths={2}
+                numberOfMonths={mobile ? 1 : 2}
                 className="pointer-events-auto"
               />
             </PopoverContent>
@@ -813,7 +815,7 @@ function GrnFilters({
 function GrnTable({ records, onRowClick }: { records: Grn[]; onRowClick: (r: Grn) => void }) {
   return (
     <div className="rounded-md border">
-      <Table>
+      <Table className="m-cards">
         <TableHeader>
           <TableRow className="bg-muted/50">
             <TableHead>GRN No.(#)</TableHead>
@@ -836,14 +838,14 @@ function GrnTable({ records, onRowClick }: { records: Grn[]; onRowClick: (r: Grn
           ) : (
             records.map((r) => (
               <TableRow key={r.id} className="cursor-pointer hover:bg-muted/50" onClick={() => onRowClick(r)}>
-                <TableCell className="font-medium">{r.grnNo}</TableCell>
-                <TableCell>{format(r.grnDate, 'dd/MM/yyyy')}</TableCell>
-                <TableCell>{r.grnType}</TableCell>
-                <TableCell>{format(r.createdDate, 'dd/MM/yyyy')}</TableCell>
-                <TableCell>{r.supplierName || '-'}</TableCell>
-                <TableCell>{r.shop}</TableCell>
-                <TableCell className="text-right">${r.totalCost.toFixed(2)}</TableCell>
-                <TableCell>
+                <TableCell className="font-medium m-title">{r.grnNo}</TableCell>
+                <TableCell data-label="GRN Date">{format(r.grnDate, 'dd/MM/yyyy')}</TableCell>
+                <TableCell className="max-md:!hidden">{r.grnType}</TableCell>
+                <TableCell className="max-md:!hidden">{format(r.createdDate, 'dd/MM/yyyy')}</TableCell>
+                <TableCell data-label="Supplier">{r.supplierName || '-'}</TableCell>
+                <TableCell data-label="Shop">{r.shop}</TableCell>
+                <TableCell data-label="Total Cost" className="text-right">${r.totalCost.toFixed(2)}</TableCell>
+                <TableCell className="m-full">
                   <Badge variant={r.status === 'Completed' ? 'default' : 'secondary'}>{r.status}</Badge>
                 </TableCell>
               </TableRow>
@@ -879,14 +881,14 @@ function LineRow({ line, onUpdate, onRemove, readOnly }: { line: Line; onUpdate:
 
   return (
     <TableRow>
-      <TableCell className="font-medium">{line.productName}</TableCell>
-      <TableCell>
-        <Input value={measure} onChange={(e) => setMeasure(e.target.value)} onBlur={() => onUpdate({ measurement: measure })} placeholder="Optional" className="w-24" disabled={readOnly} />
+      <TableCell className="font-medium m-title">{line.productName}</TableCell>
+      <TableCell data-label="Measurement">
+        <Input value={measure} onChange={(e) => setMeasure(e.target.value)} onBlur={() => onUpdate({ measurement: measure })} placeholder="Optional" className="w-24 max-md:w-full" disabled={readOnly} />
       </TableCell>
-      <TableCell>
+      <TableCell data-label="Expiry Date">
         <Popover>
           <PopoverTrigger asChild>
-            <Button variant="outline" className={cn('w-[130px] justify-start text-left font-normal', !line.expiryDate && 'text-muted-foreground')} disabled={readOnly}>
+            <Button variant="outline" className={cn('w-[130px] max-md:w-full max-md:px-3 justify-start text-left font-normal', !line.expiryDate && 'text-muted-foreground')} disabled={readOnly}>
               <CalendarIcon className="mr-2 h-4 w-4" />
               {line.expiryDate ? format(new Date(line.expiryDate), 'dd/MM/yy') : 'Optional'}
             </Button>
@@ -896,26 +898,27 @@ function LineRow({ line, onUpdate, onRemove, readOnly }: { line: Line; onUpdate:
           </PopoverContent>
         </Popover>
       </TableCell>
-      <TableCell>
+      <TableCell data-label="GRN Quantity" className="m-full">
         <Input
           type="number"
+          inputMode="numeric"
           value={qty}
           onChange={(e) => setQty(e.target.value)}
           onBlur={commitQty}
           onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
-          className="w-20"
+          className="w-20 max-md:w-full"
           min={1}
           disabled={readOnly}
         />
       </TableCell>
-      <TableCell className="text-right">${line.unitCost.toFixed(2)}</TableCell>
-      <TableCell className="text-right">${line.totalCost.toFixed(2)}</TableCell>
-      <TableCell className="text-right">${(line.unitPrice ?? 0).toFixed(2)}</TableCell>
-      <TableCell className="text-right">${(line.totalPrice ?? line.grnQuantity * (line.unitPrice ?? 0)).toFixed(2)}</TableCell>
+      <TableCell data-label="Unit Cost" className="text-right">${line.unitCost.toFixed(2)}</TableCell>
+      <TableCell data-label="Total Cost" className="text-right">${line.totalCost.toFixed(2)}</TableCell>
+      <TableCell data-label="Unit Price" className="text-right">${(line.unitPrice ?? 0).toFixed(2)}</TableCell>
+      <TableCell data-label="Total Price" className="text-right">${(line.totalPrice ?? line.grnQuantity * (line.unitPrice ?? 0)).toFixed(2)}</TableCell>
       {!readOnly && (
-        <TableCell>
-          <Button variant="ghost" size="icon" onClick={onRemove}>
-            <Trash2 className="h-4 w-4 text-destructive" />
+        <TableCell className="m-full">
+          <Button variant="ghost" size="icon" className="max-md:h-11 max-md:w-full" aria-label="Remove" onClick={onRemove}>
+            <Trash2 className="h-4 w-4 text-destructive" /> <span className="text-destructive md:hidden">Remove</span>
           </Button>
         </TableCell>
       )}
@@ -966,7 +969,7 @@ function LinesTable({
   return (
     <div className="space-y-4">
       <div className="rounded-md border">
-        <Table>
+        <Table className="m-cards">
           <TableHeader>
             <TableRow className="bg-muted/50">
               <TableHead>Product</TableHead>
@@ -982,17 +985,17 @@ function LinesTable({
           </TableHeader>
           <TableBody>
             {!readOnly && (
-              <TableRow>
+              <TableRow className="m-add">
                 <TableCell colSpan={8}>
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 max-md:flex-col max-md:items-stretch">
                     <Popover open={open} onOpenChange={setOpen}>
                       <PopoverTrigger asChild>
-                        <Button variant="outline" role="combobox" aria-expanded={open} className="w-[250px] justify-between font-normal">
+                        <Button variant="outline" role="combobox" aria-expanded={open} className="w-[250px] max-md:w-full justify-between font-normal">
                           <span className="truncate">{pickedProduct ? pickedProduct.name : 'Select a product...'}</span>
                           <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
                         </Button>
                       </PopoverTrigger>
-                      <PopoverContent className="w-[250px] p-0" align="start">
+                      <PopoverContent className="w-[250px] max-md:w-[calc(100vw-4rem)] p-0" align="start">
                         <Command>
                           <CommandInput placeholder="Search products..." />
                           <CommandList>
@@ -1016,7 +1019,7 @@ function LinesTable({
                         </Command>
                       </PopoverContent>
                     </Popover>
-                    <span className="text-sm font-medium text-muted-foreground whitespace-nowrap">
+                    <span className="text-sm font-medium text-muted-foreground whitespace-nowrap max-md:whitespace-normal max-md:empty:hidden">
                       {pickedProduct && `Unit Cost: $${pickedProduct.unitCost.toFixed(2)} · Unit Price: $${pickedProduct.unitPrice.toFixed(2)}`}
                     </span>
                   </div>
@@ -1089,8 +1092,8 @@ function GrnFormDialog({
           <DialogTitle>{editing ? `Edit GRN: ${editing.grnNo}` : 'Create New GRN'}</DialogTitle>
         </DialogHeader>
         <div className="space-y-6">
-          <Card className="p-4">
-            <div className="grid grid-cols-2 gap-4">
+          <Card className="p-4 max-md:p-3">
+            <div className="grid grid-cols-2 gap-4 max-md:grid-cols-1">
               <div className="space-y-2">
                 <Label>Supplier (Optional)</Label>
                 <Popover open={supOpen} onOpenChange={setSupOpen}>
@@ -1180,7 +1183,7 @@ function GrnFormDialog({
             </div>
           </Card>
 
-          <Card className="p-4">
+          <Card className="p-4 max-md:p-3">
             <LinesTable
               lines={form.products}
               products={products}
@@ -1191,8 +1194,8 @@ function GrnFormDialog({
             />
           </Card>
 
-          <Card className="p-4">
-            <div className="flex justify-end gap-2">
+          <Card className="p-4 max-md:p-3">
+            <div className="flex justify-end gap-2 max-md:grid max-md:grid-cols-2 max-md:[&>button]:h-12 max-md:[&>button]:whitespace-normal">
               <Button variant="outline" onClick={onClose} disabled={busy}>
                 CANCEL
               </Button>
@@ -1232,7 +1235,7 @@ function GrnViewDialog({ grn, onClose, onEdit, onExport }: { grn: Grn | null; on
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
         <DialogHeader>
-          <div className="flex items-center justify-between pr-6">
+          <div className="flex items-center justify-between pr-6 max-md:flex-col max-md:items-start max-md:gap-3">
             <DialogTitle className="flex items-center gap-2">
               {grn.grnNo}
               <Badge variant={done ? 'default' : 'secondary'}>{grn.status}</Badge>
@@ -1252,7 +1255,7 @@ function GrnViewDialog({ grn, onClose, onEdit, onExport }: { grn: Grn | null; on
           </div>
         </DialogHeader>
         <div className="space-y-6">
-          <Card className="p-4">
+          <Card className="p-4 max-md:p-3">
             <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
               {field('GRN Date', format(grn.grnDate, 'PPP'))}
               {field('Created Date', format(grn.createdDate, 'PPP'))}
@@ -1264,7 +1267,7 @@ function GrnViewDialog({ grn, onClose, onEdit, onExport }: { grn: Grn | null; on
               {grn.additionalInfo && field('Additional Information', grn.additionalInfo, true)}
             </div>
           </Card>
-          <Card className="p-4">
+          <Card className="p-4 max-md:p-3">
             <h3 className="font-semibold mb-4">Products</h3>
             <LinesTable lines={grn.products} totalAmount={grn.totalCost} readOnly />
           </Card>

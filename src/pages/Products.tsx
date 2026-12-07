@@ -119,7 +119,7 @@ export function ProductList() {
       />
       <ErrorNote error={products.error} />
       <div className="flex flex-col md:flex-row items-end justify-between gap-4 mb-6">
-        <SearchInput className="w-full md:w-auto flex-1 max-w-sm" value={q} onChange={setQ} placeholder="Search products..." />
+        <SearchInput className="w-full md:w-auto flex-1 max-w-sm max-md:max-w-none" value={q} onChange={setQ} placeholder="Search products..." />
       </div>
       <FilterBar>
         <FilterSelect
@@ -177,15 +177,15 @@ export function ProductList() {
             header: 'Actions',
             align: 'right',
             cell: (p: any) => (
-              <div className="flex items-center gap-1">
-                <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => setView(p)}>
-                  <Eye className="h-4 w-4" />
+              <div className="flex items-center gap-1 max-md:gap-2 max-md:border-t max-md:pt-2">
+                <Button variant="ghost" size="icon" className="h-8 w-8 max-md:h-11 max-md:flex-1" aria-label="View" onClick={() => setView(p)}>
+                  <Eye className="h-4 w-4" /> <span className="md:hidden">View</span>
                 </Button>
-                <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => setEdit({ ...p })}>
-                  <SquarePen className="h-4 w-4" />
+                <Button variant="ghost" size="icon" className="h-8 w-8 max-md:h-11 max-md:flex-1" aria-label="Edit" onClick={() => setEdit({ ...p })}>
+                  <SquarePen className="h-4 w-4" /> <span className="md:hidden">Edit</span>
                 </Button>
-                <Button variant="ghost" size="icon" className="h-8 w-8 text-destructive" onClick={() => remove(p.id)} disabled={deleting === p.id}>
-                  {deleting === p.id ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
+                <Button variant="ghost" size="icon" className="h-8 w-8 text-destructive max-md:h-11 max-md:flex-1" aria-label="Delete" onClick={() => remove(p.id)} disabled={deleting === p.id}>
+                  {deleting === p.id ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />} <span className="md:hidden">Delete</span>
                 </Button>
               </div>
             ),
@@ -219,7 +219,7 @@ function ViewProduct({ product: p, stock, shops, onClose }: { product: any; stoc
         </DialogHeader>
         {p && (
           <div className="space-y-6 py-4">
-            <Card className="p-6">
+            <Card className="p-6 max-md:p-4">
               <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
                 <div className="flex justify-center">
                   {p.image_url ? (
@@ -357,11 +357,11 @@ function EditProduct({ product, categories, onClose, onSaved }: { product: any; 
           </div>
           <div className="space-y-2">
             <Label>Price</Label>
-            <Input type="number" step="0.01" value={f.price} onChange={(e) => set('price', e.target.value)} />
+            <Input type="number" inputMode="decimal" step="0.01" value={f.price} onChange={(e) => set('price', e.target.value)} />
           </div>
           <div className="space-y-2">
             <Label>Cost</Label>
-            <Input type="number" step="0.01" value={f.cost} onChange={(e) => set('cost', e.target.value)} />
+            <Input type="number" inputMode="decimal" step="0.01" value={f.cost} onChange={(e) => set('cost', e.target.value)} />
           </div>
           <div className="space-y-2">
             <Label>Reorder level</Label>
@@ -423,12 +423,12 @@ export function Categories() {
       <PageHeader title="Categories" description="Manage your product categories" />
       <ErrorNote error={error} />
       <Card className="overflow-hidden">
-        <div className="flex items-center justify-between gap-4 p-4">
+        <div className="flex items-center justify-between gap-4 p-4 max-md:flex-col max-md:items-stretch max-md:gap-3">
           <Button onClick={() => setEdit({ name: '', description: '', is_active: true })}>
             <Plus className="h-4 w-4" /> ADD CATEGORY
           </Button>
           <div className="flex items-center gap-2">
-            <div className="relative w-48">
+            <div className="relative w-48 max-md:w-auto max-md:flex-1">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
               <Input className="pl-9" placeholder="Search..." value={q} onChange={(e) => setQ(e.target.value)} />
             </div>
@@ -444,7 +444,7 @@ export function Categories() {
                 <Checkbox checked={allChecked} onCheckedChange={(v) => setSelected(v ? rows.map((r: any) => r.id) : [])} />
               </TableHead>
               <TableHead>Product category</TableHead>
-              <TableHead>Description</TableHead>
+              <TableHead className="max-md:hidden">Description</TableHead>
               <TableHead className="w-16" />
             </TableRow>
           </TableHeader>
@@ -470,10 +470,13 @@ export function Categories() {
                       onCheckedChange={(v) => setSelected(v ? [...selected, c.id] : selected.filter((x) => x !== c.id))}
                     />
                   </TableCell>
-                  <TableCell className="font-medium text-base">{c.name}</TableCell>
-                  <TableCell className="text-muted-foreground">{c.description || '-'}</TableCell>
+                  <TableCell className="font-medium text-base">
+                    {c.name}
+                    {c.description && <p className="text-sm font-normal text-muted-foreground md:hidden">{c.description}</p>}
+                  </TableCell>
+                  <TableCell className="text-muted-foreground max-md:hidden">{c.description || '-'}</TableCell>
                   <TableCell className="text-right" onClick={(e) => e.stopPropagation()}>
-                    <Button variant="ghost" size="icon" className="h-8 w-8 text-destructive" onClick={() => remove(c.id)}>
+                    <Button variant="ghost" size="icon" className="h-8 w-8 text-destructive max-md:h-11 max-md:w-11" aria-label="Delete" onClick={() => remove(c.id)}>
                       <Trash2 className="h-4 w-4" />
                     </Button>
                   </TableCell>

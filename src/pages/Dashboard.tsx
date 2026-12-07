@@ -229,7 +229,7 @@ export default function Dashboard() {
         <DashboardSkeleton />
       ) : (
         <>
-          <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4 mb-6">
+          <div className="grid gap-4 max-md:grid-cols-2 max-md:gap-3 md:grid-cols-2 lg:grid-cols-4 mb-6">
             <StatCard title="Gross Sales" value={formatCurrency(stats.grossSales)} icon={DollarSign} note="By transaction date" />
             <StatCard title="Money Received" value={formatCurrency(stats.syncedTotal)} icon={TrendingUp} note="By sync date (Cashier Balance)" />
             <StatCard title="Cost of Sales" value={formatCurrency(stats.costOfSales)} icon={Package} />
@@ -241,7 +241,7 @@ export default function Dashboard() {
               noteClass={stats.grossProfit > 0 ? 'text-success' : 'text-destructive'}
             />
           </div>
-          <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4 mb-6">
+          <div className="grid gap-4 max-md:grid-cols-2 max-md:gap-3 md:grid-cols-2 lg:grid-cols-4 mb-6">
             <StatCard title="Today's Sales Summary" value={formatCurrency(stats.todaySales)} className="bg-primary/5 border-primary/20" />
             <StatCard title="Discount" value={formatCurrency(stats.discount)} />
             <StatCard title="Cash Refund" value={formatCurrency(stats.refunds)} />
@@ -364,8 +364,8 @@ function DashboardSkeleton() {
   );
   return (
     <>
-      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4 mb-6">{[0, 1, 2, 3].map(card)}</div>
-      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4 mb-6">{[4, 5, 6, 7].map(card)}</div>
+      <div className="grid gap-4 max-md:grid-cols-2 max-md:gap-3 md:grid-cols-2 lg:grid-cols-4 mb-6">{[0, 1, 2, 3].map(card)}</div>
+      <div className="grid gap-4 max-md:grid-cols-2 max-md:gap-3 md:grid-cols-2 lg:grid-cols-4 mb-6">{[4, 5, 6, 7].map(card)}</div>
       <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3 mb-6">
         {[0, 1].map((i) => (
           <Card key={i} className={cn('shadow-sm', i === 0 && 'lg:col-span-2')}>

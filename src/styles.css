@@ -61,3 +61,52 @@
   background-color: hsl(var(--muted));
   color: hsl(var(--foreground));
 }
+
+/* Phones only: a table with "m-cards" shows each row as a card, so nothing is cut off.
+   Cells show their data-label above the value; m-title / m-full cells take the whole width. */
+@media (max-width: 767.98px) {
+  .m-cards,
+  .m-cards tbody {
+    display: block;
+  }
+  .m-cards thead {
+    display: none;
+  }
+  .m-cards tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px 12px;
+    padding: 14px;
+  }
+  .m-cards tr.m-add {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .m-cards td {
+    display: block;
+    height: auto;
+    padding: 0;
+    text-align: left;
+    overflow-wrap: anywhere;
+  }
+  .m-cards td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    margin-bottom: 2px;
+    font-size: 12px;
+    font-weight: 400;
+    color: hsl(var(--muted-foreground));
+  }
+  .m-cards td.m-title,
+  .m-cards td.m-full,
+  .m-cards tr:not(.m-add) > td[colspan] {
+    grid-column: 1 / -1;
+  }
+  .m-cards td.m-title {
+    font-size: 16px;
+    font-weight: 600;
+  }
+  .m-cards tr:not(.m-add) > td[colspan] {
+    padding: 16px 0;
+    text-align: center;
+  }
+}

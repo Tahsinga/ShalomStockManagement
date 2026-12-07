@@ -3,6 +3,8 @@ import animate from 'tailwindcss-animate';
 /** Same theme as the live CrunchNum admin site (shadcn/ui on Tailwind). */
 export default {
   darkMode: ['class'],
+  // Touchscreens have no hover: without this, a tapped button keeps its hover colour.
+  future: { hoverOnlyWhenSupported: true },
   content: ['./index.html', './src/**/*.{ts,tsx}'],
   theme: {
     container: { center: true, padding: '2rem', screens: { '2xl': '1400px' } },

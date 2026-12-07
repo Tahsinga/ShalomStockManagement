@@ -3,6 +3,7 @@ import { DayPicker, type DateRange } from 'react-day-picker';
 import { ChevronLeft, ChevronRight, Calendar as CalendarIcon } from 'lucide-react';
 import { format } from 'date-fns';
 import { cn } from '@/lib/utils';
+import { useIsMobile } from '@/lib/useIsMobile';
 import { Button, buttonVariants } from './button';
 import { Popover, PopoverContent, PopoverTrigger } from './misc';
 
@@ -57,6 +58,7 @@ export function DateRangePicker({
   onChange: (r: DateRange | undefined) => void;
   className?: string;
 }) {
+  const mobile = useIsMobile();
   return (
     <Popover>
       <PopoverTrigger asChild>
@@ -79,7 +81,7 @@ export function DateRangePicker({
         </Button>
       </PopoverTrigger>
       <PopoverContent className="w-auto p-0" align="start">
-        <Calendar initialFocus mode="range" defaultMonth={value?.from} selected={value} onSelect={onChange} numberOfMonths={2} />
+        <Calendar initialFocus mode="range" defaultMonth={value?.from} selected={value} onSelect={onChange} numberOfMonths={mobile ? 1 : 2} />
         {value?.from && (
           <div className="border-t p-2 flex justify-end">
             <Button variant="ghost" size="sm" onClick={() => onChange(undefined)}>
