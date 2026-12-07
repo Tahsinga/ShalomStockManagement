@@ -124,6 +124,8 @@ async function loadLines(grnId: string): Promise<Line[]> {
 async function loadGrns(): Promise<Grn[]> {
   const rows = await fetchAll((a, b) =>
     supabase.from('goods_received_notes').select(SELECT_GRN).order('created_at', { ascending: false }).order('id').range(a, b),
+    50000,
+    2,
   );
   return rows.map(toGrn);
 }

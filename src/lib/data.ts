@@ -14,7 +14,7 @@ export async function loadEmployees() {
 }
 
 export async function loadProducts() {
-  return fetchAll((a, b) => supabase.from('products').select('*').order('name').range(a, b));
+  return fetchAll((a, b) => supabase.from('products').select('*').order('name').order('id').range(a, b), 50000, 2);
 }
 
 export const byKey = <T extends Record<string, any>>(rows: T[], key = 'id') =>

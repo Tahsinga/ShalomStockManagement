@@ -59,11 +59,12 @@ export const supabase = selfHosted
 export async function fetchAll<T = any>(
   build: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: any }>,
   max = 50000,
+  firstPages = 1, // pages to ask for at once at the start; 2 for tables known to pass 1000 rows
 ): Promise<T[]> {
   const out: T[] = [];
   const page = 1000;
   // First page alone (often all there is), then three at a time.
-  for (let from = 0, n = 1; from < max; from += n * page, n = 3) {
+  for (let from = 0, n = firstPages; from < max; from += n * page, n = 3) {
     const results = await Promise.all(Array.from({ length: n }, (_, i) => build(from + i * page, from + (i + 1) * page - 1)));
     for (const { data, error } of results) {
       if (error) throw error;
