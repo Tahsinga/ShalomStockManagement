@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
-import { Mail, Lock, Eye, EyeOff, Loader2 } from 'lucide-react';
+import { User, Lock, Eye, EyeOff, Loader2 } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
 import { Button } from '@/components/ui/button';
 import { Input, Label } from '@/components/ui/input';
@@ -8,7 +8,7 @@ import { Input, Label } from '@/components/ui/input';
 export default function Login() {
   const { session, signIn } = useAuth();
   const navigate = useNavigate();
-  const [email, setEmail] = useState('');
+  const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [show, setShow] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -20,9 +20,9 @@ export default function Login() {
     e.preventDefault();
     setBusy(true);
     setError(null);
-    const err = await signIn(email, password);
+    const err = await signIn(username, password);
     setBusy(false);
-    if (err) setError(err === 'Invalid login credentials' ? 'Invalid email or password' : err);
+    if (err) setError(err === 'Invalid login credentials' ? 'Invalid username or password' : err);
     else navigate('/dashboard', { replace: true });
   };
 
@@ -46,17 +46,19 @@ export default function Login() {
             <div className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</div>
           )}
           <div className="space-y-2">
-            <Label htmlFor="email">Email Address</Label>
+            <Label htmlFor="username">Username</Label>
             <div className="relative">
-              <Mail className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+              <User className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
               <Input
-                id="email"
-                type="email"
-                placeholder="Enter email address"
+                id="username"
+                type="text"
+                autoCapitalize="none"
+                spellCheck={false}
+                placeholder="Enter username"
                 autoComplete="username"
                 className="pl-10 bg-muted/40"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
                 required
               />
             </div>

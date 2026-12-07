@@ -6,7 +6,7 @@ type Session = { user: { email?: string } };
 type AuthState = {
   session: Session | null;
   loading: boolean;
-  signIn: (email: string, password: string) => Promise<string | null>;
+  signIn: (username: string, password: string) => Promise<string | null>;
   signOut: () => Promise<void>;
 };
 
@@ -34,17 +34,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => data.subscription.unsubscribe();
   }, []);
 
-  const signIn = async (email: string, password: string) => {
+  const signIn = async (username: string, password: string) => {
     if (selfHosted) {
       writeSession(null);
-      const { data, error } = await supabase.rpc('login', { email: email.trim(), password });
+      // The database calls this field "email", but it holds the username.
+      const { data, error } = await supabase.rpc('login', { email: username.trim(), password });
       if (error) return error.message.includes('Invalid') ? 'Invalid login credentials' : error.message;
       const s = data as AdminSession;
       writeSession(s);
       setSession(s);
       return null;
     }
-    const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
+    const { error } = await supabase.auth.signInWithPassword({ email: username.trim(), password });
     return error ? error.message : null;
   };
 
