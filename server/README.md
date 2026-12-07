@@ -41,6 +41,8 @@ Logs: `journalctl -u shalom-api -n 50`, `journalctl -u shalom-events -n 50`,
 | `setup-events.sh` + `events/server.js` | Installs the live-update service `shalom-events` and `/events/` | copy `events/server.js` to `/root/events-server.js`, then run once as root |
 | `setup-mail.sh` + `mail/server.js` + `mail/mail-login.sh` | Installs the password reset email service `shalom-mail` and `/auth/`. Run `server_api.sql` first. | copy all three to one folder on the server, then as root: `bash setup-mail.sh <email that gets the reset links>` |
 | `mail-login.sh` | Asks for the Gmail address and App password that send the emails, then sends a test | `/usr/local/bin/shalom-mail-login` |
+| `nginx-speed.conf` | Compression for code, styles and API answers | `/etc/nginx/conf.d/speed.conf` |
+| `make-thumbs.sh` | Small copies of the product pictures. Run again after adding pictures. | `/usr/local/bin/shalom-make-thumbs` |
 | `deploy.sh` | `deploy.sh <app>`: pull, build, restart | `/usr/local/bin/deploy.sh` |
 | `newapp.sh` | Adds a new Python app (same as the old server) | `/usr/local/bin/newapp.sh` |
 | `backup-db.sh` | Nightly database dump, keeps 14 days | `/usr/local/bin/backup-db.sh` |

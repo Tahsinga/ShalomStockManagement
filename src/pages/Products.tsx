@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Plus, Eye, SquarePen, Trash2, Loader2, RefreshCw, Search } from 'lucide-react';
-import { supabase, fetchAll } from '@/lib/supabase';
+import { supabase, fetchAll, selfHosted } from '@/lib/supabase';
 import { loadProducts, loadShops } from '@/lib/data';
 import { useData } from '@/lib/useData';
 import { formatCurrency } from '@/lib/periods';
@@ -23,9 +23,12 @@ async function loadCategories() {
 }
 
 function ProductThumb({ src, name }: { src?: string | null; name: string }) {
+  const [noThumb, setNoThumb] = useState(false);
+  // Our server keeps a small copy of each picture (server/make-thumbs.sh); the originals are ~100 KB each.
+  const file = selfHosted && !noThumb ? src?.match(/\/media\/product-images\/([^/?]+)$/)?.[1] : undefined;
   return (
     <div className="h-10 w-10 shrink-0 rounded-full border-2 border-dashed border-muted overflow-hidden bg-muted/40 flex items-center justify-center">
-      {src ? <img src={src} alt={name} className="h-full w-full object-cover" loading="lazy" /> : <span className="text-[10px] text-muted-foreground">{name.slice(0, 2)}</span>}
+      {src ? <img src={file ? `/media/product-thumbs/${file}.webp` : src} onError={() => setNoThumb(true)} alt={name} className="h-full w-full object-cover" loading="lazy" /> : <span className="text-[10px] text-muted-foreground">{name.slice(0, 2)}</span>}
     </div>
   );
 }
@@ -47,14 +50,18 @@ export function ProductList() {
   const products = useData(loadProducts, [], ['products']);
   const cats = useData(loadCategories, [], ['categories']);
   const shops = useData(loadShops, [], ['shops']);
+  const [shop, setShop] = useState('');
+  // Stock per shop is only needed once a shop is picked.
   const stock = useData(
-    () => fetchAll((a, b) => supabase.from('product_shop_stock').select('product_id, shop_id, in_stock').range(a, b)),
-    [],
+    async () =>
+      shop
+        ? fetchAll((a, b) => supabase.from('product_shop_stock').select('product_id, shop_id, in_stock').eq('shop_id', shop).order('id').range(a, b))
+        : [],
+    [shop],
     ['product_shop_stock'],
   );
   const [q, setQ] = useState('');
   const [category, setCategory] = useState('');
-  const [shop, setShop] = useState('');
   const [sort, setSort] = useState('name');
   const [view, setView] = useState<any | null>(null);
   const [edit, setEdit] = useState<any | null>(null);
@@ -117,7 +124,7 @@ export function ProductList() {
           </>
         }
       />
-      <ErrorNote error={products.error} />
+      <ErrorNote error={products.error || stock.error} />
       <div className="flex flex-col md:flex-row items-end justify-between gap-4 mb-6">
         <SearchInput className="w-full md:w-auto flex-1 max-w-sm max-md:max-w-none" value={q} onChange={setQ} placeholder="Search products..." />
       </div>
@@ -148,7 +155,7 @@ export function ProductList() {
       </FilterBar>
 
       <DataTable
-        loading={products.loading}
+        loading={products.loading || (!!shop && stock.loading)}
         rows={pager.pageRows}
         rowKey={(p: any) => p.id}
         empty="No products found"
@@ -194,7 +201,7 @@ export function ProductList() {
       />
       {!products.loading && rows.length > 0 && <Pager {...pager} />}
 
-      <ViewProduct product={view} stock={stock.data ?? []} shops={shops.data ?? []} onClose={() => setView(null)} />
+      <ViewProduct product={view} shops={shops.data ?? []} onClose={() => setView(null)} />
       <EditProduct
         product={edit}
         categories={cats.data ?? []}
@@ -208,8 +215,19 @@ export function ProductList() {
   );
 }
 
-function ViewProduct({ product: p, stock, shops, onClose }: { product: any; stock: any[]; shops: any[]; onClose: () => void }) {
-  const lines = p ? stock.filter((s) => s.product_id === p.id) : [];
+function ViewProduct({ product: p, shops, onClose }: { product: any; shops: any[]; onClose: () => void }) {
+  const id = p?.id;
+  const stock = useData(
+    async () => {
+      if (!id) return [];
+      const { data, error } = await supabase.from('product_shop_stock').select('product_id, shop_id, in_stock').eq('product_id', id);
+      if (error) throw error;
+      return data ?? [];
+    },
+    [id],
+    ['product_shop_stock'],
+  );
+  const lines = (stock.data ?? []).filter((s: any) => s.product_id === id);
   return (
     <Dialog open={!!p} onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
@@ -264,7 +282,7 @@ function ViewProduct({ product: p, stock, shops, onClose }: { product: any; stoc
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {lines.map((l) => (
+                  {lines.map((l: any) => (
                     <TableRow key={l.shop_id}>
                       <TableCell>{shops.find((s) => s.id === l.shop_id)?.name ?? '—'}</TableCell>
                       <TableCell className="text-right">{l.in_stock}</TableCell>
@@ -273,7 +291,7 @@ function ViewProduct({ product: p, stock, shops, onClose }: { product: any; stoc
                   {lines.length === 0 && (
                     <TableRow>
                       <TableCell colSpan={2} className="text-center text-muted-foreground h-16">
-                        No stock recorded in any shop.
+                        {stock.loading ? 'Loading...' : stock.error ? 'Could not load the stock.' : 'No stock recorded in any shop.'}
                       </TableCell>
                     </TableRow>
                   )}

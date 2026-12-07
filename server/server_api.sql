@@ -455,6 +455,34 @@ UPDATE public.products
                                   'https://shalom.77-216-200-15.sslip.io/media/product-images/')
  WHERE image_url LIKE 'https://%.supabase.co/storage/v1/object/public/product-images/%';
 
+-- Dashboard figures, added up here so the browser does not download every sale line.
+-- sales: money per hour between s_from and s_to; cost and top sellers between p_from and p_to.
+CREATE OR REPLACE FUNCTION public.dashboard_stats(p_from timestamptz, p_to timestamptz, s_from timestamptz, s_to timestamptz, p_shop text DEFAULT NULL)
+ RETURNS json
+ LANGUAGE sql
+ STABLE
+ SET search_path = public, pg_catalog
+AS $function$
+  WITH hours AS (
+    SELECT date_trunc('hour', date_time) AS date_time, sum(round(coalesce(amount, 0)::numeric, 2)) AS amount
+      FROM transaction_receipts
+     WHERE date_time >= s_from AND date_time <= s_to AND (p_shop IS NULL OR shop_id::text = p_shop)
+     GROUP BY 1
+  ), items AS (
+    SELECT coalesce(nullif(product_name, ''), 'Unknown Product') AS item,
+           sum(round((unit_price * quantity)::numeric, 2)) AS total,
+           sum(round((coalesce(cost, 0) * quantity)::numeric, 2)) AS cost
+      FROM sale_items_with_costs
+     WHERE sale_date >= p_from AND sale_date <= p_to AND (p_shop IS NULL OR shop_id::text = p_shop)
+     GROUP BY 1
+  )
+  SELECT json_build_object(
+    'sales', (SELECT coalesce(json_agg(h), '[]') FROM hours h),
+    'cost', (SELECT coalesce(sum(cost), 0) FROM items),
+    'top', (SELECT coalesce(json_agg(t), '[]') FROM (SELECT item, total FROM items ORDER BY total DESC NULLS LAST, item LIMIT 5) t));
+$function$;
+CREATE INDEX IF NOT EXISTS activity_logs_created_at ON public.activity_logs (created_at);
+
 -- POS app (anon): read everything; write only the tables it writes today
 RESET ROLE;
 GRANT USAGE ON SCHEMA public TO anon;
@@ -472,6 +500,7 @@ GRANT USAGE ON SCHEMA public TO admin_user;
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO admin_user;
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO admin_user;
 GRANT EXECUTE ON FUNCTION public.recalculate_product_stock(uuid), public.increment_supplier_stats(uuid, numeric),
+  public.dashboard_stats(timestamptz, timestamptz, timestamptz, timestamptz, text),
   public.handle_pos_sale(text, jsonb, text, numeric, text, text, text, timestamptz) TO admin_user;
 
 COMMIT;

@@ -62,12 +62,14 @@ export async function fetchAll<T = any>(
 ): Promise<T[]> {
   const out: T[] = [];
   const page = 1000;
-  for (let from = 0; from < max; from += page) {
-    const { data, error } = await build(from, from + page - 1);
-    if (error) throw error;
-    if (!data || data.length === 0) break;
-    out.push(...data);
-    if (data.length < page) break;
+  // First page alone (often all there is), then three at a time.
+  for (let from = 0, n = 1; from < max; from += n * page, n = 3) {
+    const results = await Promise.all(Array.from({ length: n }, (_, i) => build(from + i * page, from + (i + 1) * page - 1)));
+    for (const { data, error } of results) {
+      if (error) throw error;
+      out.push(...(data ?? []));
+      if (!data || data.length < page) return out;
+    }
   }
   return out;
 }

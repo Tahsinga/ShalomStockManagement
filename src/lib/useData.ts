@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLiveRefresh } from './live';
 
 /**
@@ -11,24 +11,33 @@ export function useData<T>(load: () => Promise<T>, deps: any[] = [], liveTables:
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
+  // Goes up when deps change, so a slow answer for the old deps is ignored.
+  const generation = useRef(0);
+
   const run = useCallback(async (quiet = false) => {
+    const g = generation.current;
     if (!quiet) {
       setLoading(true);
       setError(null);
     }
     try {
-      setData(await load());
+      const result = await load();
+      if (g !== generation.current) return;
+      setData(result);
       setError(null);
     } catch (e: any) {
-      if (!quiet) setError(e?.message || String(e));
+      if (!quiet && g === generation.current) setError(e?.message || String(e));
     } finally {
-      if (!quiet) setLoading(false);
+      if (!quiet && g === generation.current) setLoading(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, deps);
 
   useEffect(() => {
     run();
+    return () => {
+      generation.current++;
+    };
   }, [run]);
 
   useLiveRefresh(liveTables, () => run(true));

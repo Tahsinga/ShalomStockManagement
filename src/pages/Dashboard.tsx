@@ -14,7 +14,7 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import { LineChart, Line, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
-import { supabase } from '@/lib/supabase';
+import { supabase, selfHosted } from '@/lib/supabase';
 import { useLiveRefresh } from '@/lib/live';
 import { loadShops } from '@/lib/data';
 import { cn } from '@/lib/utils';
@@ -88,7 +88,9 @@ export default function Dashboard() {
   }, []);
 
   // quiet = background refresh from a live update: keep the current numbers on screen
+  const loadSeq = useRef(0);
   const load = useCallback(async (quiet = false) => {
+    const seq = ++loadSeq.current; // a slower, older answer must not replace a newer one
     if (!quiet) setLoading(true);
     try {
       const range = periodRange(period);
@@ -97,7 +99,22 @@ export default function Dashboard() {
       const from = range.from < today.from ? range.from : today.from;
       const to = range.to > today.to ? range.to : today.to;
 
-      const [receipts, items] = await Promise.all([
+      // Our server adds the sales up (one small answer); Supabase sends every row to add up here.
+      let summary: { sales: any[]; cost: number; top: { item: string; total: number }[] } | null = null;
+      if (selfHosted) {
+        const { data, error } = await supabase.rpc('dashboard_stats', {
+          p_from: range.from.toISOString(),
+          p_to: range.to.toISOString(),
+          s_from: from.toISOString(),
+          s_to: to.toISOString(),
+          p_shop: shopId,
+        });
+        if (error) throw error;
+        summary = data;
+      }
+      if (loadSeq.current !== seq) return;
+
+      const [receipts, items] = summary ? [summary.sales, []] : await Promise.all([
         pagedRange('transaction_receipts', 'id, amount, date_time, shop_id, sale_id', 'date_time', from, to, shopId),
         pagedRange(
           'sale_items_with_costs',
@@ -122,7 +139,7 @@ export default function Dashboard() {
         }
       }
 
-      let cost = 0;
+      let cost = Number(summary?.cost ?? 0);
       const prod: Record<string, number> = {};
       for (const it of items) {
         const line = r2(Number(it.unit_price) * Number(it.quantity));
@@ -176,7 +193,7 @@ export default function Dashboard() {
         deductions: 0,
       });
       setTop(
-        Object.entries(prod)
+        summary?.top ?? Object.entries(prod)
           .map(([item, total]) => ({ item, total }))
           .sort((a, b) => b.total - a.total)
           .slice(0, 5),
@@ -184,7 +201,7 @@ export default function Dashboard() {
     } catch (e) {
       console.error('Dashboard calculation error', e);
     } finally {
-      setLoading(false);
+      if (loadSeq.current === seq) setLoading(false);
     }
   }, [shop, period]);
 

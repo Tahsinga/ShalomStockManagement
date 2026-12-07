@@ -53,7 +53,7 @@ type Grn = {
   paymentMethod: string;
   supplierInvoiceNo?: string;
   additionalInfo?: string;
-  products: Line[];
+  products: Line[] | null; // null until the GRN is opened (the list does not load product lines)
 };
 
 type Form = {
@@ -77,7 +77,8 @@ const emptyForm = (): Form => ({
 });
 
 const SELECT_GRN =
-  '*, items:grn_items(id, product_id, product_name, measurement, expiry_date, quantity, unit_cost, total_cost, product:products(price))';
+  'id, grn_no, grn_number, grn_date, grn_type, created_at, supplier_name, supplier_id, shop_name, total_cost, total_amount, status, payment_method, supplier_invoice_no, additional_info';
+const SELECT_ITEMS = 'id, product_id, product_name, measurement, expiry_date, quantity, unit_cost, total_cost, product:products(price)';
 
 function toGrn(r: any): Grn {
   return {
@@ -96,7 +97,13 @@ function toGrn(r: any): Grn {
     paymentMethod: r.payment_method,
     supplierInvoiceNo: r.supplier_invoice_no,
     additionalInfo: r.additional_info,
-    products: (r.items || []).map((it: any) => {
+    products: null,
+  };
+}
+
+async function loadLines(grnId: string): Promise<Line[]> {
+  const items = await fetchAll((a, b) => supabase.from('grn_items').select(SELECT_ITEMS).eq('grn_id', grnId).order('id').range(a, b));
+  return items.map((it: any) => {
       const qty = Number(it.quantity);
       const price = it.product?.price != null ? Number(it.product.price) : undefined;
       return {
@@ -111,24 +118,14 @@ function toGrn(r: any): Grn {
         totalCost: Number(it.total_cost),
         totalPrice: price != null ? price * qty : undefined,
       };
-    }),
-  };
+  });
 }
 
 async function loadGrns(): Promise<Grn[]> {
-  const out: any[] = [];
-  for (let from = 0; ; from += 500) {
-    const { data, error } = await supabase
-      .from('goods_received_notes')
-      .select(SELECT_GRN)
-      .order('created_at', { ascending: false })
-      .range(from, from + 499);
-    if (error) throw error;
-    if (!data || data.length === 0) break;
-    out.push(...data);
-    if (data.length < 500) break;
-  }
-  return out.map(toGrn);
+  const rows = await fetchAll((a, b) =>
+    supabase.from('goods_received_notes').select(SELECT_GRN).order('created_at', { ascending: false }).order('id').range(a, b),
+  );
+  return rows.map(toGrn);
 }
 
 const total = (lines: Line[]) => lines.reduce((s, l) => s + l.totalCost, 0);
@@ -359,8 +356,20 @@ export default function GoodsReceived() {
     setFormOpen(true);
   };
 
+  const openView = async (g: Grn) => {
+    setViewing(g);
+    try {
+      const lines = await loadLines(g.id);
+      setViewing((v) => (v?.id === g.id ? { ...v, products: lines } : v));
+    } catch (e: any) {
+      toast.error(e?.message || 'Failed to load the products of this GRN');
+      setViewing((v) => (v?.id === g.id ? null : v));
+    }
+  };
+
   const openEdit = () => {
-    if (!viewing || viewing.status !== 'Temporary Saved') return;
+    // Never edit before the product lines have arrived: saving would delete them.
+    if (!viewing?.products || viewing.status !== 'Temporary Saved') return;
     setForm({
       supplierId: viewing.supplierId || '',
       shop: viewing.shop,
@@ -649,7 +658,7 @@ export default function GoodsReceived() {
               </Table>
             </div>
           ) : (
-            <GrnTable records={pageRows} onRowClick={setViewing} />
+            <GrnTable records={pageRows} onRowClick={openView} />
           )}
 
           {!loading && filtered.length > 0 && (
@@ -1246,7 +1255,7 @@ function GrnViewDialog({ grn, onClose, onEdit, onExport }: { grn: Grn | null; on
                 Export CSV
               </Button>
               {!done && (
-                <Button size="sm" onClick={onEdit}>
+                <Button size="sm" onClick={onEdit} disabled={!grn.products}>
                   <SquarePen className="mr-2 h-4 w-4" />
                   Edit
                 </Button>
@@ -1269,7 +1278,13 @@ function GrnViewDialog({ grn, onClose, onEdit, onExport }: { grn: Grn | null; on
           </Card>
           <Card className="p-4 max-md:p-3">
             <h3 className="font-semibold mb-4">Products</h3>
-            <LinesTable lines={grn.products} totalAmount={grn.totalCost} readOnly />
+            {grn.products ? (
+              <LinesTable lines={grn.products} totalAmount={grn.totalCost} readOnly />
+            ) : (
+              <p className="flex items-center gap-2 text-sm text-muted-foreground">
+                <Loader2 className="h-4 w-4 animate-spin" /> Loading products...
+              </p>
+            )}
           </Card>
         </div>
       </DialogContent>
