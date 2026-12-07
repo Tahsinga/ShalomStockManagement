@@ -1,6 +1,8 @@
 import { createClient } from '@supabase/supabase-js';
 
-const url = import.meta.env.VITE_SUPABASE_URL as string;
+// 'same-origin': the API is on whichever address the site was opened with (our server has several).
+const configuredUrl = import.meta.env.VITE_SUPABASE_URL as string;
+const url = configuredUrl === 'same-origin' ? window.location.origin : configuredUrl;
 const key = import.meta.env.VITE_SUPABASE_ANON_KEY as string;
 
 if (!url || !key) {
