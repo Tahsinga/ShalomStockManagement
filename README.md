@@ -1,6 +1,6 @@
 # ShalomStockManagement
 
-CrunchNum POS admin website (Vite + React + Tailwind/shadcn).
+Shalom POS admin website (Vite + React + Tailwind/shadcn).
 
 ## Run locally
 

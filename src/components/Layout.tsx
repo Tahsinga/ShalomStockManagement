@@ -19,7 +19,7 @@ export function Logo({ size = 'md' }: { size?: 'md' | 'lg' }) {
   return (
     <div className={cn('rounded-lg bg-primary flex items-center justify-center', size === 'lg' ? 'w-16 h-16 rounded-xl' : 'w-10 h-10')}>
       <span className={cn('text-primary-foreground font-bold', size === 'lg' ? 'text-2xl' : 'text-lg')}>
-        C<span className="text-blue-700">N</span>
+        S
       </span>
     </div>
   );
@@ -51,7 +51,7 @@ function Sidebar({ collapsed }: { collapsed: boolean }) {
               <Logo />
               <div>
                 <h2 className="font-bold text-sidebar-foreground">
-                  Crunch<span className="text-primary">Num</span>
+                  Shalom
                 </h2>
                 <p className="text-xs text-sidebar-foreground/60">POS Admin</p>
               </div>

@@ -9,7 +9,7 @@ export default function Placeholder() {
   const page = SEARCH_INDEX.find((p) => p.url === pathname);
   return (
     <>
-      <PageHeader title={page?.title ?? 'CrunchNum'} />
+      <PageHeader title={page?.title ?? 'Shalom'} />
       <Card className="p-12 flex flex-col items-center text-center">
         <div className="bg-primary/10 p-4 rounded-full mb-4">
           <Construction className="h-8 w-8 text-primary" />

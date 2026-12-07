@@ -199,9 +199,9 @@ export function About() {
     <>
       <PageHeader title="About" />
       <div className="card card-pad" style={{ maxWidth: 640, lineHeight: 1.6 }}>
-        <h3>CrunchNum POS Admin</h3>
+        <h3>Shalom POS Admin</h3>
         <p>
-          The back office for the CrunchNum point-of-sale app. Sales recorded on the Android tills sync to the same
+          The back office for the Shalom point-of-sale app. Sales recorded on the Android tills sync to the same
           database this dashboard reads, so reports update as the tills sync.
         </p>
         <p className="muted small">Version 1.0.0</p>
@@ -215,7 +215,7 @@ export function ContactSupport() {
     <>
       <PageHeader title="Contact Support" />
       <div className="card card-pad" style={{ maxWidth: 640, lineHeight: 1.6 }}>
-        <p>For help with CrunchNum, contact your system administrator.</p>
+        <p>For help with Shalom, contact your system administrator.</p>
       </div>
     </>
   );

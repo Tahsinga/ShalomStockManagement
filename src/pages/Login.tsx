@@ -32,12 +32,12 @@ export default function Login() {
         <div className="flex flex-col items-center text-center mb-6">
           <div className="w-16 h-16 rounded-xl bg-primary flex items-center justify-center mb-4">
             <span className="text-primary-foreground font-bold text-2xl">
-              C<span className="text-blue-700">N</span>
+              S
             </span>
           </div>
           <h1 className="text-2xl font-semibold">Admin Login</h1>
           <p className="text-sm text-muted-foreground">
-            Sign in to access Crunch<span className="text-primary">Num</span> POS Admin
+            Sign in to access Shalom POS Admin
           </p>
         </div>
 
