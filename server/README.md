@@ -46,7 +46,8 @@ Logs: `journalctl -u shalom-api -n 50`, `journalctl -u shalom-events -n 50`,
 | `backup-db.sh` | Nightly database dump, keeps 14 days | `/usr/local/bin/backup-db.sh` |
 
 Passwords and keys are not in this repo. The setup scripts create them on the server:
-`/etc/postgrest/shalom.conf` (API), `/etc/postgrest/anon_key` (app key),
+`/etc/postgrest/shalom.conf` (API), `/etc/postgrest/anon_key` (POS app key: can read data, only for the APK),
+`/etc/postgrest/web_key` (website key: can only sign in),
 `/srv/apps/shalom-events/.env`, `/srv/apps/shalom-mail/.env`, `/etc/crunchnum/db.env`.
 
 ## Restore the database from a nightly backup

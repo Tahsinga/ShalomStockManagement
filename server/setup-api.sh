@@ -16,13 +16,13 @@ if ! sudo -u postgres psql -tAc "select 1 from pg_roles where rolname='authentic
   sudo -u postgres psql -q \
     -c "CREATE ROLE authenticator LOGIN NOINHERIT PASSWORD '${AUTH_PW}';" \
     -c "CREATE ROLE anon NOLOGIN;" \
-    -c "GRANT anon TO authenticator;"
+    -c "GRANT anon TO authenticator;" \n    -c "CREATE ROLE web_anon NOLOGIN;" \n    -c "GRANT web_anon TO authenticator;"
   JWT_SECRET=$(openssl rand -hex 32)
   install -d -m 755 /etc/postgrest
   cat > /etc/postgrest/shalom.conf <<EOF
 db-uri = "postgres://authenticator:${AUTH_PW}@localhost:5432/crunchnum"
 db-schemas = "public"
-db-anon-role = "anon"
+db-anon-role = "web_anon"
 db-pool = 10
 db-max-rows = 1000
 server-host = "127.0.0.1"

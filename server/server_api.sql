@@ -441,6 +441,20 @@ REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA private FROM PUBLIC;
 GRANT USAGE ON SCHEMA private TO shalom_mail;
 GRANT EXECUTE ON FUNCTION private.create_password_reset() TO shalom_mail;
 
+-- Website before sign-in, and any request without a key (web_anon): sign in or reset the
+-- password, nothing else. The website's key is public, so it must never be able to read data.
+DO $$ BEGIN
+  CREATE ROLE web_anon NOLOGIN;
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+GRANT web_anon TO authenticator;
+GRANT USAGE ON SCHEMA public TO web_anon;
+
+-- Product pictures come from this server, not from Supabase
+UPDATE public.products
+   SET image_url = regexp_replace(image_url, '^https://[a-z0-9]+\.supabase\.co/storage/v1/object/public/product-images/',
+                                  'https://shalom.77-216-200-15.sslip.io/media/product-images/')
+ WHERE image_url LIKE 'https://%.supabase.co/storage/v1/object/public/product-images/%';
+
 -- POS app (anon): read everything; write only the tables it writes today
 RESET ROLE;
 GRANT USAGE ON SCHEMA public TO anon;
@@ -449,8 +463,8 @@ GRANT INSERT ON access_logs, activity_logs, cashier_messages, transaction_receip
 GRANT UPDATE (logout_time, shop_id) ON access_logs TO anon;
 REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA public FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.handle_pos_sale(text, jsonb, text, numeric, text, text, text, timestamptz) TO anon;
-GRANT EXECUTE ON FUNCTION public.login(text, text) TO anon;
-GRANT EXECUTE ON FUNCTION public.check_session(), public.reset_password(text, text) TO anon, admin_user;
+GRANT EXECUTE ON FUNCTION public.login(text, text) TO anon, web_anon;
+GRANT EXECUTE ON FUNCTION public.check_session(), public.reset_password(text, text) TO anon, web_anon, admin_user;
 GRANT EXECUTE ON FUNCTION public.change_password(text, text) TO admin_user;
 
 -- Admin website (admin_user): full access to the data, plus its functions
