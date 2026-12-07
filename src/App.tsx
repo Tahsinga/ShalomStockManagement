@@ -8,6 +8,8 @@ import Login from '@/pages/Login';
 import Dashboard from '@/pages/Dashboard';
 import GoodsReceived from '@/pages/GoodsReceived';
 import { ProductList, Categories } from '@/pages/Products';
+import { ForgotPassword, ResetPassword } from '@/pages/PasswordReset';
+import Profile from '@/pages/Profile';
 import Placeholder from '@/pages/Placeholder';
 
 const BUILT: Record<string, ReactNode> = {
@@ -15,6 +17,7 @@ const BUILT: Record<string, ReactNode> = {
   '/inventory/grn': <GoodsReceived />,
   '/products/list': <ProductList />,
   '/products/categories': <Categories />,
+  '/profile': <Profile />,
 };
 
 function RequireAuth({ children }: { children: ReactNode }) {
@@ -33,6 +36,8 @@ export default function App() {
   return (
     <Routes>
       <Route path="/login" element={<Login />} />
+      <Route path="/forgot-password" element={<ForgotPassword />} />
+      <Route path="/reset-password" element={<ResetPassword />} />
       <Route path="/" element={<Navigate to="/dashboard" replace />} />
       <Route
         element={

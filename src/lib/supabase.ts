@@ -32,8 +32,25 @@ export function writeSession(s: AdminSession | null) {
   else localStorage.removeItem(TOKEN_KEY);
 }
 
+/** Sent when the server no longer accepts this session (the password was changed elsewhere). */
+export const SESSION_ENDED = 'shalom:session-ended';
+
+const fetchWatchingSession: typeof fetch = async (input, init) => {
+  const res = await fetch(input, init);
+  const token = readSession()?.access_token;
+  // Ignore late answers to requests that were sent with an older token.
+  if (res.status === 401 && token && new Headers(init?.headers).get('Authorization') === `Bearer ${token}`) {
+    writeSession(null);
+    window.dispatchEvent(new Event(SESSION_ENDED));
+  }
+  return res;
+};
+
 export const supabase = selfHosted
-  ? createClient(url, key, { accessToken: async () => readSession()?.access_token ?? key })
+  ? createClient(url, key, {
+      accessToken: async () => readSession()?.access_token ?? key,
+      global: { fetch: fetchWatchingSession },
+    })
   : createClient(url, key);
 
 /** Reads every row of a query in pages of 1000 (Supabase caps one read at 1000 rows). */

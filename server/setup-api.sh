@@ -28,6 +28,7 @@ db-max-rows = 1000
 server-host = "127.0.0.1"
 server-port = 3000
 jwt-secret = "${JWT_SECRET}"
+db-pre-request = "public.check_session"
 EOF
 fi
 id -u postgrest &>/dev/null || useradd --system --no-create-home --shell /usr/sbin/nologin postgrest

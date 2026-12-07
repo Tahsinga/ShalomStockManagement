@@ -1,3 +1,4 @@
 *.sh text eol=lf
 *.sql text eol=lf
 server/events/*.js text eol=lf
+server/mail/*.js text eol=lf

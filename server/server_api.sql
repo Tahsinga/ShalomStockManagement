@@ -256,7 +256,7 @@ END $$;
 -- 8. Who may do what
 RESET ROLE;
 
--- Admin sign-in: the website calls login(email, password) and gets a 12-hour token for the
+-- Admin sign-in (the "email" column holds the username): the website calls login(email, password) and gets a 12-hour token for the
 -- admin_user role. Accounts live in private.admin_users (not reachable through the API).
 CREATE SCHEMA IF NOT EXISTS extensions;
 CREATE EXTENSION IF NOT EXISTS pgcrypto SCHEMA extensions;
@@ -277,6 +277,32 @@ CREATE OR REPLACE FUNCTION private.b64url(data bytea)
  RETURNS text LANGUAGE sql IMMUTABLE
 AS $$ SELECT translate(encode(data, 'base64'), E'+/=\n', '-_') $$;
 
+ALTER TABLE private.admin_users ADD COLUMN IF NOT EXISTS password_changed_at timestamptz NOT NULL DEFAULT 'epoch';
+
+-- Makes the signed 12-hour token for an account
+CREATE OR REPLACE FUNCTION private.make_session(p_user text)
+ RETURNS json
+ LANGUAGE plpgsql
+ SET search_path = pg_catalog, private, extensions
+AS $function$
+DECLARE
+  v_now    bigint := floor(extract(epoch FROM clock_timestamp()))::bigint;
+  v_exp    bigint := v_now + 12 * 3600;
+  v_head   text;
+  v_body   text;
+  v_secret text;
+BEGIN
+  SELECT value INTO v_secret FROM private.settings WHERE key = 'jwt_secret';
+  v_head := private.b64url(convert_to('{"alg":"HS256","typ":"JWT"}', 'utf8'));
+  v_body := private.b64url(convert_to(json_build_object('role', 'admin_user', 'email', p_user, 'signed_in_at', v_now, 'exp', v_exp)::text, 'utf8'));
+  RETURN json_build_object(
+    'access_token', v_head || '.' || v_body || '.' ||
+                    private.b64url(extensions.hmac(v_head || '.' || v_body, v_secret, 'sha256')),
+    'expires_at', v_exp,
+    'user', json_build_object('email', p_user));
+END;
+$function$;
+
 CREATE OR REPLACE FUNCTION public.login(email text, password text)
  RETURNS json
  LANGUAGE plpgsql
@@ -284,11 +310,7 @@ CREATE OR REPLACE FUNCTION public.login(email text, password text)
  SET search_path = pg_catalog, private, extensions
 AS $function$
 DECLARE
-  v_email  text;
-  v_exp    bigint;
-  v_head   text;
-  v_body   text;
-  v_secret text;
+  v_email text;
 BEGIN
   SELECT a.email INTO v_email FROM private.admin_users a
    WHERE lower(a.email) = lower(login.email)
@@ -297,17 +319,127 @@ BEGIN
     PERFORM pg_sleep(1);  -- slows down password guessing
     RAISE EXCEPTION 'Invalid login credentials' USING ERRCODE = '28P01';
   END IF;
-  SELECT value INTO v_secret FROM private.settings WHERE key = 'jwt_secret';
-  v_exp  := extract(epoch FROM now() + interval '12 hours')::bigint;
-  v_head := private.b64url(convert_to('{"alg":"HS256","typ":"JWT"}', 'utf8'));
-  v_body := private.b64url(convert_to(json_build_object('role', 'admin_user', 'email', v_email, 'exp', v_exp)::text, 'utf8'));
-  RETURN json_build_object(
-    'access_token', v_head || '.' || v_body || '.' ||
-                    private.b64url(extensions.hmac(v_head || '.' || v_body, v_secret, 'sha256')),
-    'expires_at', v_exp,
-    'user', json_build_object('email', v_email));
+  RETURN private.make_session(v_email);
 END;
 $function$;
+
+-- PostgREST runs this before every request (db-pre-request in shalom.conf). It refuses admin
+-- tokens from before the last password change, so a new password signs out every other device.
+CREATE OR REPLACE FUNCTION public.check_session()
+ RETURNS void
+ LANGUAGE plpgsql
+ STABLE
+ SECURITY DEFINER
+ SET search_path = pg_catalog, private
+AS $function$
+DECLARE
+  c json := nullif(current_setting('request.jwt.claims', true), '')::json;
+BEGIN
+  IF c->>'role' = 'admin_user' AND NOT EXISTS (
+    SELECT 1 FROM private.admin_users a
+     WHERE a.email = c->>'email'
+       AND floor(extract(epoch FROM a.password_changed_at)) <= coalesce((c->>'signed_in_at')::bigint, 0)
+  ) THEN
+    RAISE EXCEPTION 'Please sign in again' USING ERRCODE = 'PT401';
+  END IF;
+END;
+$function$;
+
+-- Password reset links: only a hash of each link's code is kept; links last 30 minutes.
+CREATE TABLE IF NOT EXISTS private.password_resets (
+  token_hash bytea PRIMARY KEY,
+  email      text NOT NULL REFERENCES private.admin_users (email) ON UPDATE CASCADE ON DELETE CASCADE,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE OR REPLACE FUNCTION private.set_password(p_user text, p_new text)
+ RETURNS void
+ LANGUAGE plpgsql
+ SET search_path = pg_catalog, private, extensions
+AS $function$
+BEGIN
+  IF coalesce(length(p_new), 0) < 8 THEN
+    RAISE EXCEPTION 'The new password must be at least 8 characters' USING ERRCODE = 'PT400';
+  END IF;
+  IF octet_length(p_new) > 72 THEN
+    RAISE EXCEPTION 'The new password is too long (72 characters at most)' USING ERRCODE = 'PT400';
+  END IF;
+  UPDATE private.admin_users
+     SET password_hash = extensions.crypt(p_new, extensions.gen_salt('bf', 10)), password_changed_at = clock_timestamp()
+   WHERE email = p_user;
+  DELETE FROM private.password_resets WHERE email = p_user;
+END;
+$function$;
+
+-- Signed-in admin changes their own password; returns a fresh session for this device.
+CREATE OR REPLACE FUNCTION public.change_password(current_password text, new_password text)
+ RETURNS json
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path = pg_catalog, private, extensions
+AS $function$
+DECLARE
+  v_user text := nullif(current_setting('request.jwt.claims', true), '')::json->>'email';
+BEGIN
+  PERFORM 1 FROM private.admin_users a
+    WHERE a.email = v_user AND a.password_hash = extensions.crypt(current_password, a.password_hash);
+  IF NOT FOUND THEN
+    PERFORM pg_sleep(1);
+    RAISE EXCEPTION 'The current password is wrong' USING ERRCODE = 'PT400';
+  END IF;
+  PERFORM private.set_password(v_user, new_password);
+  RETURN private.make_session(v_user);
+END;
+$function$;
+
+-- Called only by the shalom-mail service. Returns the code for the emailed link, or NULL when
+-- asked too often (1 a minute, 5 an hour). There is one admin account, so it takes no username.
+CREATE OR REPLACE FUNCTION private.create_password_reset()
+ RETURNS text
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path = pg_catalog, private, extensions
+AS $function$
+DECLARE
+  v_token text := encode(extensions.gen_random_bytes(32), 'hex');
+BEGIN
+  LOCK TABLE private.password_resets IN SHARE ROW EXCLUSIVE MODE;
+  DELETE FROM private.password_resets WHERE created_at < now() - interval '1 hour';
+  IF (SELECT count(*) >= 5 OR coalesce(max(created_at) > now() - interval '1 minute', false) FROM private.password_resets) THEN
+    RETURN NULL;
+  END IF;
+  INSERT INTO private.password_resets (token_hash, email)
+    SELECT sha256(convert_to(v_token, 'utf8')), a.email FROM private.admin_users a ORDER BY a.created_at LIMIT 1;
+  RETURN v_token;
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.reset_password(token text, new_password text)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path = pg_catalog, private, extensions
+AS $function$
+DECLARE
+  v_user text;
+BEGIN
+  SELECT r.email INTO v_user FROM private.password_resets r
+   WHERE r.token_hash = sha256(convert_to(reset_password.token, 'utf8'))
+     AND r.created_at > now() - interval '30 minutes'
+     FOR UPDATE;
+  IF v_user IS NULL THEN
+    RAISE EXCEPTION 'This link has expired or was already used. Ask for a new one.' USING ERRCODE = 'PT400';
+  END IF;
+  PERFORM private.set_password(v_user, new_password);
+END;
+$function$;
+
+DO $$ BEGIN
+  CREATE ROLE shalom_mail NOLOGIN;  -- setup-mail.sh gives it a password
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA private FROM PUBLIC;
+GRANT USAGE ON SCHEMA private TO shalom_mail;
+GRANT EXECUTE ON FUNCTION private.create_password_reset() TO shalom_mail;
 
 -- POS app (anon): read everything; write only the tables it writes today
 RESET ROLE;
@@ -318,6 +450,8 @@ GRANT UPDATE (logout_time, shop_id) ON access_logs TO anon;
 REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA public FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.handle_pos_sale(text, jsonb, text, numeric, text, text, text, timestamptz) TO anon;
 GRANT EXECUTE ON FUNCTION public.login(text, text) TO anon;
+GRANT EXECUTE ON FUNCTION public.check_session(), public.reset_password(text, text) TO anon, admin_user;
+GRANT EXECUTE ON FUNCTION public.change_password(text, text) TO admin_user;
 
 -- Admin website (admin_user): full access to the data, plus its functions
 GRANT USAGE ON SCHEMA public TO admin_user;
