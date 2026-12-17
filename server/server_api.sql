@@ -483,6 +483,181 @@ AS $function$
 $function$;
 CREATE INDEX IF NOT EXISTS activity_logs_created_at ON public.activity_logs (created_at);
 
+-- ---------------------------------------------------------------------------------------------
+-- Admin pages (Dec 2026): tables the old site kept elsewhere, and server-side work for the pages.
+-- ---------------------------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS public.measurements (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(), name text NOT NULL, abbreviation text, description text,
+  created_at timestamptz NOT NULL DEFAULT now());
+CREATE TABLE IF NOT EXISTS public.product_modifiers (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(), name text NOT NULL, options text, price_change numeric NOT NULL DEFAULT 0,
+  status text NOT NULL DEFAULT 'active', created_at timestamptz NOT NULL DEFAULT now());
+CREATE TABLE IF NOT EXISTS public.inventory_counts (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(), count_number text NOT NULL, count_date date NOT NULL DEFAULT current_date,
+  shop_id uuid, shop_name text, category text, status text NOT NULL DEFAULT 'Draft', notes text,
+  created_at timestamptz NOT NULL DEFAULT now(), completed_at timestamptz);
+CREATE TABLE IF NOT EXISTS public.inventory_count_items (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(), count_id uuid NOT NULL REFERENCES public.inventory_counts (id) ON DELETE CASCADE,
+  product_id uuid, product_name text, expected bigint, counted bigint, created_at timestamptz NOT NULL DEFAULT now());
+CREATE INDEX IF NOT EXISTS inventory_count_items_count ON public.inventory_count_items (count_id);
+CREATE TABLE IF NOT EXISTS public.production_items (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(), production_id uuid NOT NULL REFERENCES public.productions (id) ON DELETE CASCADE,
+  product_id uuid, product_name text, quantity bigint NOT NULL, unit_cost numeric NOT NULL DEFAULT 0,
+  created_at timestamptz NOT NULL DEFAULT now());
+CREATE TABLE IF NOT EXISTS public.staff_commissions (
+  employee_id uuid PRIMARY KEY, rate numeric NOT NULL DEFAULT 0, updated_at timestamptz NOT NULL DEFAULT now());
+CREATE INDEX IF NOT EXISTS inventory_history_date ON public.inventory_history (transaction_date);
+CREATE INDEX IF NOT EXISTS access_logs_login ON public.access_logs (login_time);
+CREATE INDEX IF NOT EXISTS sales_employee ON public.sales (employee_id);
+
+-- Tills find a cashier by PIN: two active cashiers must never share one.
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM public.employees WHERE status = 'active' AND pin IS NOT NULL GROUP BY pin HAVING count(*) > 1) THEN
+    CREATE UNIQUE INDEX IF NOT EXISTS employees_active_pin ON public.employees (pin) WHERE status = 'active';
+  END IF;
+END $$;
+
+DO $$
+DECLARE t text;
+BEGIN
+  FOREACH t IN ARRAY ARRAY['measurements', 'product_modifiers', 'inventory_counts', 'inventory_count_items', 'production_items',
+                           'staff_commissions', 'purchase_orders', 'purchase_order_items', 'purchase_return_notes',
+                           'purchase_return_note_items', 'productions', 'customers', 'roles', 'role_permissions', 'taxes',
+                           'charges', 'currencies', 'receipt_designs', 'pricing_plans', 'suspicious_reports', 'access_logs',
+                           'product_classification_codes']
+  LOOP
+    IF to_regclass('public.' || t) IS NOT NULL THEN
+      EXECUTE format('DROP TRIGGER IF EXISTS zz_notify_change ON public.%I', t);
+      EXECUTE format('CREATE TRIGGER zz_notify_change AFTER INSERT OR UPDATE OR DELETE ON public.%I
+                      FOR EACH STATEMENT EXECUTE FUNCTION public.notify_change()', t);
+    END IF;
+  END LOOP;
+END $$;
+
+-- Moves stock in one go: [{product_id, shop_id, change}] or [{product_id, shop_id, set_to}].
+-- Adds to the history and lets the total-stock trigger update products.in_stock. All or nothing.
+CREATE OR REPLACE FUNCTION public.move_stock(p_moves jsonb, p_type text, p_ref text)
+ RETURNS integer
+ LANGUAGE plpgsql
+ SET search_path = public, pg_catalog
+AS $function$
+DECLARE
+  m jsonb; v_product uuid; v_shop uuid; v_change bigint; v_now bigint; n integer := 0;
+BEGIN
+  FOR m IN SELECT * FROM jsonb_array_elements(p_moves) LOOP
+    v_product := (m->>'product_id')::uuid;
+    v_shop := (m->>'shop_id')::uuid;
+    SELECT in_stock INTO v_now FROM product_shop_stock WHERE product_id = v_product AND shop_id = v_shop ORDER BY id LIMIT 1 FOR UPDATE;
+    v_change := CASE WHEN m ? 'set_to' THEN (m->>'set_to')::bigint - coalesce(v_now, 0) ELSE (m->>'change')::bigint END;
+    CONTINUE WHEN v_change = 0;
+    IF FOUND THEN
+      UPDATE product_shop_stock SET in_stock = coalesce(in_stock, 0) + v_change, updated_at = now()
+       WHERE id = (SELECT id FROM product_shop_stock WHERE product_id = v_product AND shop_id = v_shop ORDER BY id LIMIT 1);
+    ELSE
+      INSERT INTO product_shop_stock (product_id, shop_id, in_stock, price, updated_at)
+        SELECT v_product, v_shop, v_change, p.price, now() FROM products p WHERE p.id = v_product;
+    END IF;
+    INSERT INTO inventory_history (transaction_date, product_id, shop_id, transaction_type, transaction_ref, additions, deductions)
+      VALUES (now(), v_product, v_shop, p_type, p_ref, greatest(v_change, 0), greatest(-v_change, 0));
+    n := n + 1;
+  END LOOP;
+  RETURN n;
+END;
+$function$;
+
+-- New selling prices: [{id, price}]. Without a shop: the product's price and every shop's price
+-- (the tills sell at the shop price). With a shop: only that shop's price.
+CREATE OR REPLACE FUNCTION public.set_product_prices(p_items jsonb, p_shop uuid DEFAULT NULL)
+ RETURNS integer
+ LANGUAGE plpgsql
+ SET search_path = public, pg_catalog
+AS $function$
+DECLARE n integer;
+BEGIN
+  IF p_shop IS NULL THEN
+    UPDATE products p SET price = (i->>'price')::numeric, updated_at = now()
+      FROM jsonb_array_elements(p_items) i WHERE p.id = (i->>'id')::uuid;
+    GET DIAGNOSTICS n = ROW_COUNT;
+    UPDATE product_shop_stock s SET price = (i->>'price')::numeric, updated_at = now()
+      FROM jsonb_array_elements(p_items) i WHERE s.product_id = (i->>'id')::uuid;
+  ELSE
+    UPDATE product_shop_stock s SET price = (i->>'price')::numeric, updated_at = now()
+      FROM jsonb_array_elements(p_items) i WHERE s.product_id = (i->>'id')::uuid AND s.shop_id = p_shop;
+    GET DIAGNOSTICS n = ROW_COUNT;
+  END IF;
+  RETURN n;
+END;
+$function$;
+
+-- Everything the sales reports show, for one period (and optionally one shop), in one answer.
+CREATE OR REPLACE FUNCTION public.report_sales(p_from timestamptz, p_to timestamptz, p_shop text DEFAULT NULL)
+ RETURNS json
+ LANGUAGE sql
+ STABLE
+ SET search_path = public, pg_catalog
+AS $function$
+  WITH r AS (
+    SELECT tr.id, tr.amount, tr.date_time, tr.sale_id, tr.payment_type::text AS payment_type, s.payment_method, s.employee_id
+      FROM transaction_receipts tr LEFT JOIN sales s ON s.id = tr.sale_id
+     WHERE tr.date_time >= p_from AND tr.date_time <= p_to AND (p_shop IS NULL OR tr.shop_id::text = p_shop)
+  ), i AS (
+    SELECT product_id, coalesce(nullif(product_name, ''), 'Unknown Product') AS product,
+           coalesce(nullif(product_category, ''), 'Uncategorised') AS category,
+           quantity, round((unit_price * quantity)::numeric, 2) AS gross, round((coalesce(cost, 0) * quantity)::numeric, 2) AS cost,
+           (sale_date AT TIME ZONE 'Africa/Harare')::date AS day
+      FROM sale_items_with_costs
+     WHERE sale_date >= p_from AND sale_date <= p_to AND (p_shop IS NULL OR shop_id::text = p_shop)
+  )
+  SELECT json_build_object(
+    'days', (SELECT coalesce(json_agg(d ORDER BY d.day), '[]') FROM (
+        SELECT x.day, coalesce(rr.receipts, 0) AS receipts, coalesce(rr.gross, 0) AS gross, coalesce(ii.cost, 0) AS cost,
+               coalesce(ii.items, 0) AS items
+          FROM (SELECT (date_time AT TIME ZONE 'Africa/Harare')::date AS day FROM r UNION SELECT day FROM i) x
+          LEFT JOIN (SELECT (date_time AT TIME ZONE 'Africa/Harare')::date AS day, count(*) AS receipts, sum(amount) AS gross FROM r GROUP BY 1) rr USING (day)
+          LEFT JOIN (SELECT day, sum(cost) AS cost, sum(quantity) AS items FROM i GROUP BY 1) ii USING (day)) d),
+    'products', (SELECT coalesce(json_agg(p), '[]') FROM (
+        SELECT product_id, product, category, sum(quantity) AS qty, sum(gross) AS gross, sum(cost) AS cost
+          FROM i GROUP BY 1, 2, 3 ORDER BY 5 DESC) p),
+    'payments', (SELECT coalesce(json_agg(p ORDER BY p.total DESC), '[]') FROM (
+        SELECT coalesce(nullif(payment_method, ''), payment_type, 'Unknown') AS method, count(*) AS receipts, sum(amount) AS total
+          FROM r GROUP BY 1) p),
+    'employees', (SELECT coalesce(json_agg(e ORDER BY e.total DESC), '[]') FROM (
+        SELECT employee_id, count(*) AS receipts, sum(amount) AS total FROM r GROUP BY 1) e));
+$function$;
+
+-- Till sessions (access_logs) with the sales the cashier made during each one.
+CREATE OR REPLACE FUNCTION public.report_shifts(p_from timestamptz, p_to timestamptz, p_shop text DEFAULT NULL)
+ RETURNS json
+ LANGUAGE sql
+ STABLE
+ SET search_path = public, pg_catalog
+AS $function$
+  SELECT coalesce(json_agg(x ORDER BY x.login_time DESC), '[]') FROM (
+    SELECT a.id, a.employee_id, a.shop_id, a.login_time, a.logout_time, t.receipts, t.total
+      FROM access_logs a
+      CROSS JOIN LATERAL (
+        SELECT count(*) AS receipts, coalesce(sum(tr.amount), 0) AS total
+          FROM transaction_receipts tr JOIN sales s ON s.id = tr.sale_id
+         WHERE s.employee_id = a.employee_id AND tr.shop_id = a.shop_id AND tr.date_time >= a.login_time
+           AND tr.date_time < coalesce(a.logout_time,
+                 (SELECT min(b.login_time) FROM access_logs b WHERE b.employee_id = a.employee_id AND b.login_time > a.login_time),
+                 a.login_time + interval '16 hours')) t
+     WHERE a.login_time >= p_from AND a.login_time <= p_to AND (p_shop IS NULL OR a.shop_id::text = p_shop)) x;
+$function$;
+
+-- Products whose total stock differs from the sum of their shops' stock.
+CREATE OR REPLACE FUNCTION public.report_stock_mismatches()
+ RETURNS json
+ LANGUAGE sql
+ STABLE
+ SET search_path = public, pg_catalog
+AS $function$
+  SELECT coalesce(json_agg(x ORDER BY x.name), '[]') FROM (
+    SELECT p.id, p.name, p.code, coalesce(p.in_stock, 0) AS total, coalesce(sum(s.in_stock), 0) AS shops
+      FROM products p LEFT JOIN product_shop_stock s ON s.product_id = p.id
+     GROUP BY p.id HAVING coalesce(p.in_stock, 0) <> coalesce(sum(s.in_stock), 0)) x;
+$function$;
+
 -- POS app (anon): read everything; write only the tables it writes today
 RESET ROLE;
 GRANT USAGE ON SCHEMA public TO anon;
@@ -501,6 +676,9 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO admin_use
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO admin_user;
 GRANT EXECUTE ON FUNCTION public.recalculate_product_stock(uuid), public.increment_supplier_stats(uuid, numeric),
   public.dashboard_stats(timestamptz, timestamptz, timestamptz, timestamptz, text),
+  public.move_stock(jsonb, text, text), public.set_product_prices(jsonb, uuid),
+  public.report_sales(timestamptz, timestamptz, text), public.report_shifts(timestamptz, timestamptz, text),
+  public.report_stock_mismatches(),
   public.handle_pos_sale(text, jsonb, text, numeric, text, text, text, timestamptz) TO admin_user;
 
 COMMIT;

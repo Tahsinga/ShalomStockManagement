@@ -328,6 +328,11 @@ function EditProduct({ product, categories, onClose, onSaved }: { product: any; 
       updated_at: new Date().toISOString(),
     };
     const { error } = f.id ? await supabase.from('products').update(row).eq('id', f.id) : await supabase.from('products').insert({ ...row, in_stock: 0 });
+    // The tills sell at each shop's own price, so a new price must reach every shop too.
+    if (!error && f.id && Number(product.price) !== row.price) {
+      const { error: e2 } = await supabase.rpc('set_product_prices', { p_items: [{ id: f.id, price: row.price }] });
+      if (e2) toast.error(`Saved, but the shops' prices were not updated: ${e2.message}`);
+    }
     setBusy(false);
     if (error) return toast.error(error.message);
     toast.success(f.id ? 'Product updated successfully' : 'Product added successfully');
