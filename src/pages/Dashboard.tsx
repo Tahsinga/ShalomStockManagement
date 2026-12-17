@@ -254,7 +254,7 @@ export default function Dashboard() {
               title="Gross Profit"
               value={formatCurrency(stats.grossProfit)}
               icon={Percent}
-              note={`${stats.grossProfit > 0 ? '+' : '-'}${Math.abs(margin)}% from last period`}
+              note={`${margin}% margin`}
               noteClass={stats.grossProfit > 0 ? 'text-success' : 'text-destructive'}
             />
           </div>

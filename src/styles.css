@@ -110,3 +110,10 @@
     text-align: center;
   }
 }
+
+/* Printing (Profit & Loss "Print / PDF"): the page alone, on white, in colour. */
+@media print {
+  @page { size: A4; margin: 12mm; }
+  html, body, #root, .min-h-screen, .min-h-svh { height: auto !important; min-height: 0 !important; overflow: visible !important; background: #fff !important; }
+  * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+}

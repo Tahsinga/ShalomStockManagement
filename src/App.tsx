@@ -28,6 +28,9 @@ const ChargesPage = lazy(() => reports().then((m) => ({ default: m.Charges })));
 const ShiftsPage = lazy(() => reports().then((m) => ({ default: m.Shifts })));
 const SelfHealedPage = lazy(() => reports().then((m) => ({ default: m.SelfHealed })));
 const SuspiciousPage = lazy(() => reports().then((m) => ({ default: m.Suspicious })));
+const pnl = () => import('@/pages/ProfitLoss');
+const ProfitLossPage = lazy(() => pnl().then((m) => ({ default: m.ProfitLoss })));
+const ExpensesPage = lazy(() => pnl().then((m) => ({ default: m.Expenses })));
 const catalog = () => import('@/pages/Catalog');
 const ModifiersPage = lazy(() => catalog().then((m) => ({ default: m.Modifiers })));
 const MeasurementsPage = lazy(() => catalog().then((m) => ({ default: m.Measurements })));
@@ -89,6 +92,8 @@ const BUILT: Record<string, ReactNode> = {
   '/products/list': <ProductList />,
   '/products/categories': <Categories />,
   '/profile': <Profile />,
+  '/reports/profit-loss': <ProfitLossPage />,
+  '/reports/expenses': <ExpensesPage />,
   '/reports/sales-summary': <SalesSummaryPage />,
   '/reports/receipts': <ReceiptsPage />,
   '/reports/sales-by-products': <SalesByProductsPage />,

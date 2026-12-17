@@ -202,11 +202,31 @@ AS $function$
    WHERE id = s_id;
 $function$;
 
--- Same columns as the live Supabase view (one row per sale item)
+-- Each sale line keeps the product's cost at the moment of sale, so changing a cost price later
+-- does not rewrite past profit. Lines from before this was added take the cost at that time (Dec 2026).
+ALTER TABLE public.sale_items ADD COLUMN IF NOT EXISTS cost numeric;
+CREATE OR REPLACE FUNCTION public.sale_item_cost()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path = public
+AS $function$
+BEGIN
+  IF NEW.cost IS NULL THEN
+    SELECT p.cost INTO NEW.cost FROM products p WHERE p.id = NEW.product_id;
+  END IF;
+  RETURN NEW;
+END;
+$function$;
+DROP TRIGGER IF EXISTS sale_item_cost ON public.sale_items;
+CREATE TRIGGER sale_item_cost BEFORE INSERT ON public.sale_items FOR EACH ROW EXECUTE FUNCTION public.sale_item_cost();
+UPDATE public.sale_items si SET cost = p.cost FROM public.products p WHERE p.id = si.product_id AND si.cost IS NULL;
+
+-- Same columns as the live Supabase view (one row per sale item); cost is the cost when sold
 CREATE OR REPLACE VIEW public.sale_items_with_costs AS
 SELECT si.id, si.product_id, si.quantity, si.unit_price, si.sale_id,
        tr.date_time AS sale_date, tr.shop_id,
-       p.name AS product_name, p.category AS product_category, p.cost
+       p.name AS product_name, p.category AS product_category, coalesce(si.cost, p.cost) AS cost
   FROM sale_items si
   JOIN transaction_receipts tr ON tr.sale_id = si.sale_id
   LEFT JOIN products p ON p.id = si.product_id;
@@ -658,6 +678,89 @@ AS $function$
      GROUP BY p.id HAVING coalesce(p.in_stock, 0) <> coalesce(sum(s.in_stock), 0)) x;
 $function$;
 
+-- Running costs (rent, wages, ...) for the Profit & Loss statement. No shop = shared by all shops.
+CREATE TABLE IF NOT EXISTS public.expenses (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  expense_date date NOT NULL DEFAULT current_date,
+  shop_id uuid REFERENCES public.shops (id) ON DELETE SET NULL,
+  category text NOT NULL,
+  description text,
+  amount numeric(12, 2) NOT NULL CHECK (amount >= 0),
+  payment_method text,
+  reference text,
+  recurring boolean NOT NULL DEFAULT false,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now());
+CREATE INDEX IF NOT EXISTS expenses_date ON public.expenses (expense_date);
+DROP TRIGGER IF EXISTS zz_notify_change ON public.expenses;
+CREATE TRIGGER zz_notify_change AFTER INSERT OR UPDATE OR DELETE ON public.expenses
+  FOR EACH STATEMENT EXECUTE FUNCTION public.notify_change();
+
+-- Profit & Loss for one period (and optionally one shop). Days are Zimbabwe days.
+-- Sales come from the receipts, cost of goods from the sale lines (cost when sold), stock losses
+-- from adjustments and counts (valued at today's cost), expenses from the expenses table
+-- (with a shop: that shop's and the shared ones, told apart by shop_id).
+CREATE OR REPLACE FUNCTION public.report_pnl(p_from timestamptz, p_to timestamptz, p_shop text DEFAULT NULL)
+ RETURNS json
+ LANGUAGE sql
+ STABLE
+AS $function$
+  WITH r AS (
+    SELECT (date_time AT TIME ZONE 'Africa/Harare')::date AS day, shop_id, amount
+      FROM transaction_receipts
+     WHERE date_time >= p_from AND date_time <= p_to AND (p_shop IS NULL OR shop_id::text = p_shop)
+  ), i AS (
+    SELECT (sale_date AT TIME ZONE 'Africa/Harare')::date AS day, shop_id, product_id,
+           coalesce(nullif(product_name, ''), 'Unknown product') AS product,
+           coalesce(nullif(product_category, ''), 'Uncategorised') AS category,
+           quantity, unit_price * quantity AS sales, coalesce(cost, 0) * quantity AS cogs, coalesce(cost, 0) = 0 AS no_cost
+      FROM sale_items_with_costs
+     WHERE sale_date >= p_from AND sale_date <= p_to AND (p_shop IS NULL OR shop_id::text = p_shop)
+  ), l AS (
+    SELECT (h.transaction_date AT TIME ZONE 'Africa/Harare')::date AS day, h.shop_id, h.transaction_type AS type,
+           (coalesce(h.deductions, 0) - coalesce(h.additions, 0)) * coalesce(p.cost, 0) AS value
+      FROM inventory_history h LEFT JOIN products p ON p.id = h.product_id
+     WHERE h.transaction_type IN ('Stock Adjustment', 'Stock Count')
+       AND h.transaction_date >= p_from AND h.transaction_date <= p_to
+       AND (p_shop IS NULL OR h.shop_id::text = p_shop)
+  ), e AS (
+    SELECT expense_date AS day, shop_id, category, amount
+      FROM expenses
+     WHERE expense_date >= (p_from AT TIME ZONE 'Africa/Harare')::date
+       AND expense_date <= (p_to AT TIME ZONE 'Africa/Harare')::date
+       AND (p_shop IS NULL OR shop_id IS NULL OR shop_id::text = p_shop)
+  )
+  SELECT json_build_object(
+    'sales_days', (SELECT coalesce(json_agg(x ORDER BY x.day), '[]') FROM (
+        SELECT day, count(*) AS receipts, round(sum(amount), 2) AS sales FROM r GROUP BY day) x),
+    'cost_days', (SELECT coalesce(json_agg(x ORDER BY x.day), '[]') FROM (
+        SELECT day, round(sum(cogs), 2) AS cogs, sum(quantity) AS items FROM i GROUP BY day) x),
+    'loss_days', (SELECT coalesce(json_agg(x ORDER BY x.day), '[]') FROM (
+        SELECT day, round(sum(value), 2) AS value FROM l GROUP BY day) x),
+    'losses', (SELECT coalesce(json_agg(x ORDER BY x.value DESC), '[]') FROM (
+        SELECT type, round(sum(value) FILTER (WHERE value > 0), 2) AS lost, round(-sum(value) FILTER (WHERE value < 0), 2) AS found,
+               round(sum(value), 2) AS value, count(*) AS lines FROM l GROUP BY type) x),
+    'expenses', (SELECT coalesce(json_agg(x ORDER BY x.day), '[]') FROM (
+        SELECT day, shop_id, category, round(sum(amount), 2) AS amount FROM e GROUP BY day, shop_id, category) x),
+    'shops', (SELECT coalesce(json_agg(x ORDER BY x.sales DESC), '[]') FROM (
+        SELECT coalesce(a.shop_id, b.shop_id) AS shop_id, coalesce(a.receipts, 0) AS receipts, coalesce(a.sales, 0) AS sales,
+               coalesce(b.cogs, 0) AS cogs, coalesce(b.items, 0) AS items, coalesce(c.losses, 0) AS losses
+          FROM (SELECT shop_id, count(*) AS receipts, round(sum(amount), 2) AS sales FROM r GROUP BY shop_id) a
+          FULL JOIN (SELECT shop_id, round(sum(cogs), 2) AS cogs, sum(quantity) AS items FROM i GROUP BY shop_id) b USING (shop_id)
+          LEFT JOIN (SELECT shop_id, round(sum(value), 2) AS losses FROM l GROUP BY shop_id) c
+                 ON c.shop_id = coalesce(a.shop_id, b.shop_id)) x),
+    'categories', (SELECT coalesce(json_agg(x ORDER BY x.sales DESC), '[]') FROM (
+        SELECT category, count(DISTINCT product_id) AS products, sum(quantity) AS qty,
+               round(sum(sales), 2) AS sales, round(sum(cogs), 2) AS cogs FROM i GROUP BY category) x),
+    'products', (SELECT coalesce(json_agg(x), '[]') FROM (
+        SELECT product_id, product, category, sum(quantity) AS qty, round(sum(sales), 2) AS sales, round(sum(cogs), 2) AS cogs
+          FROM i GROUP BY product_id, product, category) x),
+    'no_cost', (SELECT json_build_object('lines', count(*), 'sales', round(coalesce(sum(sales), 0), 2)) FROM i WHERE no_cost),
+    'stock_value', (SELECT round(coalesce(sum(greatest(s.in_stock, 0) * coalesce(p.cost, 0)), 0), 2)
+                      FROM product_shop_stock s JOIN products p ON p.id = s.product_id
+                     WHERE p_shop IS NULL OR s.shop_id::text = p_shop));
+$function$;
+
 -- POS app (anon): read everything; write only the tables it writes today
 RESET ROLE;
 GRANT USAGE ON SCHEMA public TO anon;
@@ -678,7 +781,7 @@ GRANT EXECUTE ON FUNCTION public.recalculate_product_stock(uuid), public.increme
   public.dashboard_stats(timestamptz, timestamptz, timestamptz, timestamptz, text),
   public.move_stock(jsonb, text, text), public.set_product_prices(jsonb, uuid),
   public.report_sales(timestamptz, timestamptz, text), public.report_shifts(timestamptz, timestamptz, text),
-  public.report_stock_mismatches(),
+  public.report_stock_mismatches(), public.report_pnl(timestamptz, timestamptz, text),
   public.handle_pos_sale(text, jsonb, text, numeric, text, text, text, timestamptz) TO admin_user;
 
 COMMIT;

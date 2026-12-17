@@ -129,7 +129,7 @@ function Sidebar({ collapsed }: { collapsed: boolean }) {
   return (
     <div
       className={cn(
-        'group peer hidden text-sidebar-foreground md:block transition-[width] duration-200 ease-linear',
+        'group peer hidden text-sidebar-foreground md:block transition-[width] duration-200 ease-linear print:!hidden',
         collapsed ? 'w-0' : 'w-[16rem]',
       )}
     >
@@ -280,7 +280,7 @@ export default function Layout() {
         <Sidebar collapsed={collapsed} />
         <MobileMenu open={menuOpen} onClose={() => setMenuOpen(false)} />
         <div className="flex-1 flex flex-col min-w-0">
-          <header className="h-16 border-b border-border bg-card flex items-center justify-between px-4 max-md:px-2 sticky top-0 z-10">
+          <header className="h-16 border-b border-border bg-card flex items-center justify-between px-4 max-md:px-2 sticky top-0 z-10 print:hidden">
             <div className="flex items-center gap-4 min-w-0">
               <button
                 type="button"
@@ -300,7 +300,7 @@ export default function Layout() {
               <UserMenu />
             </div>
           </header>
-          <main className="flex-1 p-6 max-md:p-4 overflow-auto">
+          <main className="flex-1 p-6 max-md:p-4 overflow-auto print:overflow-visible print:p-0">
             <Outlet />
           </main>
         </div>
